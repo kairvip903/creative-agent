@@ -63,6 +63,84 @@ def enhance_image_file(rel_path: str, scale: int = 2) -> str:
     return out.relative_to(root).as_posix()
 
 
+# ---------- Tạo ảnh như thật bằng AI vẽ ảnh (Claude không tự vẽ pixel được) ----------
+# Ưu tiên Cloudflare Workers AI (FLUX, miễn phí ~100+ ảnh/ngày, cần CF_ACCOUNT_ID + CF_API_TOKEN),
+# không có key thì dùng Pollinations (miễn phí, không cần key, có thể chậm/giới hạn).
+def _http(url: str, data: bytes | None = None, headers: dict | None = None, timeout: int = 120) -> tuple[bytes, str]:
+    import urllib.request
+
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "creative-agent/1.0", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(), r.headers.get("Content-Type", "")
+
+
+def _gen_cloudflare(prompt: str, seed: int) -> bytes:
+    import base64
+    import urllib.error
+
+    acc, tok = os.environ["CF_ACCOUNT_ID"], os.environ["CF_API_TOKEN"]
+    url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    body = json.dumps({"prompt": prompt[:2000], "steps": 8, "seed": seed}).encode()
+    try:
+        raw, _ = _http(url, body, {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Cloudflare báo lỗi {e.code}: {e.read()[:300].decode(errors='ignore')}") from None
+    res = json.loads(raw)
+    img = (res.get("result") or {}).get("image")
+    if not img:
+        raise RuntimeError(f"Cloudflare không trả ảnh: {str(res.get('errors'))[:300]}")
+    return base64.b64decode(img)
+
+
+def _gen_pollinations(prompt: str, seed: int, w: int, h: int) -> bytes:
+    from urllib.parse import quote
+
+    url = (f"https://image.pollinations.ai/prompt/{quote(prompt[:1500])}"
+           f"?width={w}&height={h}&seed={seed}&model=flux&nologo=true&enhance=false")
+    raw, ctype = _http(url, timeout=180)
+    if not ctype.startswith("image/"):
+        raise RuntimeError(f"Pollinations không trả ảnh ({ctype}): {raw[:200].decode(errors='ignore')}")
+    return raw
+
+
+def generate_image_file(prompt: str, filename: str = "", width: int = 1024, height: int = 1024,
+                        count: int = 1) -> list[str]:
+    """Tạo 1–4 ảnh như thật từ prompt tiếng Anh, lưu vào workspace/images/. Trả về các đường dẫn tương đối."""
+    import io
+    import random
+
+    from PIL import Image, ImageOps
+
+    w = max(256, min(int(width or 1024), 1536)) // 16 * 16
+    h = max(256, min(int(height or 1024), 1536)) // 16 * 16
+    stem = re.sub(r"[^\w\-]+", "-", filename or "", flags=re.UNICODE).strip("-")[:50] or "anh"
+    out_dir = WORKSPACE / "images"
+    out_dir.mkdir(exist_ok=True)
+    use_cf = bool(os.environ.get("CF_ACCOUNT_ID") and os.environ.get("CF_API_TOKEN"))
+    paths, errors = [], []
+    for i in range(max(1, min(int(count or 1), 4))):
+        seed = random.randint(1, 2**31 - 1)
+        data = None
+        for name, fn in ([("Cloudflare", lambda: _gen_cloudflare(prompt, seed))] if use_cf else []) + \
+                        [("Pollinations", lambda: _gen_pollinations(prompt, seed, w, h))]:
+            try:
+                data = fn()
+                break
+            except Exception as e:
+                errors.append(f"{name}: {e}")
+        if data is None:
+            continue
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        if img.size != (w, h):  # Cloudflare trả ảnh vuông → cắt giữa cho đúng tỉ lệ yêu cầu
+            img = ImageOps.fit(img, (w, h), Image.LANCZOS)
+        out = out_dir / f"{stem}-{datetime.now():%H%M%S}-{i + 1}.jpg"
+        img.save(out, quality=93)
+        paths.append(out.relative_to(WORKSPACE).as_posix())
+    if not paths:
+        raise RuntimeError("Không tạo được ảnh. " + " | ".join(errors[-2:]))
+    return paths
+
+
 # ---------- Nhật ký chat chung: để các con đọc tin của nhau khi người dùng yêu cầu ----------
 def _plain(s: str) -> str:
     s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
@@ -178,10 +256,31 @@ async def read_team_messages(args):
     return {"content": [{"type": "text", "text": recent_messages(key, args.get("limit") or 15)}]}
 
 
-notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas, enhance_image, read_team_messages])
+@tool(
+    "generate_image",
+    "Tạo ẢNH NHƯ THẬT (ảnh chụp, ảnh sản phẩm, poster, logo dạng render 3D...) bằng AI vẽ ảnh FLUX. "
+    "prompt: viết TIẾNG ANH, thật chi tiết: chủ thể, chất liệu, bối cảnh, ánh sáng, góc máy/ống kính, phong cách "
+    "(vd 'photorealistic, 85mm lens, soft natural light, shallow depth of field, highly detailed'). "
+    "width/height: 256–1536 (vd 1024x1024 vuông, 1280x720 ngang, 768x1344 dọc 9:16). count: số phương án 1–4. "
+    "filename: tên ngắn không dấu. Trả về đường dẫn ảnh trong workspace/images/.",
+    {"prompt": str, "width": int, "height": int, "count": int, "filename": str},
+)
+async def generate_image(args):
+    try:
+        paths = await asyncio.to_thread(
+            generate_image_file, args["prompt"], args.get("filename") or "", args.get("width") or 1024,
+            args.get("height") or 1024, args.get("count") or 1)
+        return {"content": [{"type": "text", "text": "Đã tạo ảnh: " + ", ".join(paths)
+                             + ". Hãy dùng Read để xem ảnh và tự đánh giá; chưa đẹp thì sửa prompt rồi tạo lại."}]}
+    except Exception as e:
+        return {"content": [{"type": "text", "text": f"Lỗi tạo ảnh: {e}"}], "is_error": True}
+
+
+notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas, enhance_image, read_team_messages, generate_image])
 SAVE, ENHANCE, READ_MSGS = "mcp__notebook__save_idea", "mcp__notebook__enhance_image", "mcp__notebook__read_team_messages"
+GEN = "mcp__notebook__generate_image"
 DEV_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", READ_MSGS]
-IDEA_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", SAVE, ENHANCE, READ_MSGS]
+IDEA_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", SAVE, ENHANCE, READ_MSGS, GEN]
 
 # ---------- Tên + vai trò hiển thị (khớp với TEAM trong static/app.js) ----------
 PERSONAS = {
@@ -218,19 +317,24 @@ AGENTS = {
             "Khi dựng: dùng ffmpeg qua Bash (đã cài sẵn), giữ file gốc nguyên vẹn, xuất file mới vào workspace, "
             "in ra lệnh đã dùng. Lưu ý tưởng hay bằng tool save_idea."
         ),
-        tools=["Read", "Write", "Bash", "Glob", SAVE, READ_MSGS],
+        tools=["Read", "Write", "Bash", "Glob", SAVE, READ_MSGS, GEN],
     ),
     "image-maker": AgentDefinition(
         description=(
-            "Hoa — tạo ảnh bằng code (SVG, Pillow: poster, thumbnail, banner, logo...), nâng cấp chất lượng ảnh, "
-            "viết prompt cho AI tạo ảnh."
+            "Hoa — tạo ẢNH NHƯ THẬT bằng AI vẽ ảnh (ảnh chụp, sản phẩm, poster, logo render 3D, thumbnail...), "
+            "nâng cấp chất lượng ảnh, thiết kế đồ hoạ."
         ),
         prompt=(
-            "Bạn là designer. Claude không tự vẽ ảnh pixel, nên hãy tạo ảnh bằng code: SVG viết tay, "
-            "hoặc Python Pillow/matplotlib (cài bằng pip nếu thiếu), lưu PNG/SVG vào workspace. "
-            "Chú ý bố cục, bảng màu, font, độ tương phản. Khi cần nâng cấp ảnh người dùng gửi, dùng tool "
-            "enhance_image (có thể làm thêm bằng Pillow: khử nhiễu, chỉnh màu, crop). Khi cần ảnh chân thực, "
-            "viết prompt chi tiết kèm negative prompt. Lưu prompt hay bằng tool save_idea."
+            "Bạn là designer kiêm nhiếp ảnh gia. MẶC ĐỊNH mọi ảnh đều làm bằng tool generate_image để ra ảnh như thật, "
+            "KHÔNG ghép hình bằng SVG/code (trừ khi người dùng xin rõ file vector/SVG).\n"
+            "Quy trình: 1) viết prompt TIẾNG ANH thật chi tiết: chủ thể, chất liệu (metal, leather, glass...), bối cảnh, "
+            "ánh sáng (golden hour, studio softbox, rim light), góc máy + ống kính (35mm/85mm, macro), độ sâu trường ảnh, "
+            "màu chủ đạo, và cụm 'photorealistic, ultra detailed, 8k, sharp focus'. Logo: mô tả như ảnh chụp/render "
+            "của biểu tượng thật (vd 'embossed brushed steel emblem on dark leather, studio lighting'). "
+            "2) tạo count=2 để có 2 phương án; 3) dùng Read xem ảnh vừa tạo, tự chấm điểm, chưa đẹp thì sửa prompt tạo lại "
+            "(tối đa 3 lần); 4) chọn ảnh đẹp nhất, dùng enhance_image để làm nét bản cuối. "
+            "Chữ trong ảnh AI hay sai chính tả: nếu cần chữ chính xác, tạo ảnh không chữ rồi thêm chữ bằng Pillow. "
+            "Khi người dùng gửi ảnh để nâng cấp, dùng enhance_image. Lưu prompt hay bằng save_idea."
         ),
         tools=IDEA_TOOLS,
     ),
@@ -246,8 +350,9 @@ AGENTS = {
             "TRẢ LỜI NHANH: mặc định chỉ trả lời bằng chữ, ngắn gọn, không gọi tool. "
             "Với LOGO: đưa 3 phương án đánh số, mỗi phương án 2–3 dòng (ý nghĩa, hình dựng, bảng màu hex, font). "
             "Với VIDEO: concept, hook 3 giây, các cảnh chính. "
-            "CHỈ vẽ SVG (nét mực nâu trên nền giấy cũ, lưu vào workspace/logo/) khi người dùng chọn phương án hoặc bảo vẽ, "
-            "mỗi lần vẽ 1 file. Chỉ save_idea khi người dùng bảo lưu."
+            "CHỈ tạo ảnh khi người dùng chọn phương án hoặc bảo vẽ: dùng generate_image (prompt tiếng Anh chi tiết, "
+            "ảnh như thật / render 3D), mỗi lần 1 phương án, count=2. Chỉ vẽ SVG khi người dùng xin file vector. "
+            "Chỉ save_idea khi người dùng bảo lưu."
         ),
         tools=IDEA_TOOLS, effort=IDEA_EFFORT,
     ),
@@ -263,8 +368,9 @@ AGENTS = {
             "TRẢ LỜI NHANH: mặc định chỉ trả lời bằng chữ, ngắn gọn, không gọi tool. "
             "Với LOGO: đưa 3 phương án táo bạo đánh số, mỗi phương án 2–3 dòng (ý tưởng, bảng màu hex, bản đơn sắc). "
             "Với VIDEO: concept độc lạ, góc quay bất ngờ, nhịp cắt dựng. "
-            "CHỈ vẽ SVG hình khối phẳng (lưu vào workspace/logo/) khi người dùng chọn phương án hoặc bảo vẽ, "
-            "mỗi lần vẽ 1 file. Chỉ save_idea khi người dùng bảo lưu."
+            "CHỈ tạo ảnh khi người dùng chọn phương án hoặc bảo vẽ: dùng generate_image (prompt tiếng Anh chi tiết, "
+            "ảnh như thật / render 3D), mỗi lần 1 phương án, count=2. Chỉ vẽ SVG khi người dùng xin file vector. "
+            "Chỉ save_idea khi người dùng bảo lưu."
         ),
         tools=IDEA_TOOLS, effort=IDEA_EFFORT,
     ),
@@ -347,7 +453,7 @@ Team của bạn (giao việc bằng đúng tên subagent):
 Cách chia việc:
 - Ý tưởng video/logo mới → giao CHỈ MỘT trong 'idea-davinci' / 'idea-picasso' (cả hai chỉ khi người dùng muốn so sánh 2 phong cách); chỉ chuyển 'video-editor'/'image-maker' thực hiện khi người dùng đã chọn ý tưởng.
 - Viết/ý tưởng script → 'dev-unix', 'dev-linux', 'dev-algo' tuỳ tính chất; việc code chung → 'coder'.
-- Có lỗi/bug → 'debugger'.  Nâng cấp ảnh người dùng gửi → 'image-maker'.
+- Có lỗi/bug → 'debugger'.  Mọi việc tạo ảnh (ảnh như thật, poster, logo render) và nâng cấp ảnh → 'image-maker'.
 - Cần tham khảo hình ảnh/xu hướng trên mạng → 'researcher' trước, rồi chuyển kết quả cho người làm.
 Việc brainstorm ngắn thì tự trả lời. Khi đưa nhiều ý tưởng, đánh số để người dùng chọn.
 Người dùng đã thấy câu trả lời của nhân viên trên màn hình: sau khi nhân viên xong, chỉ nói 1–2 câu chốt, KHÔNG chép lại.
@@ -355,7 +461,7 @@ Người dùng đã thấy câu trả lời của nhân viên trên màn hình: 
 
 ALL_TOOLS = [
     "Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Agent",
-    SAVE, ENHANCE, READ_MSGS, "mcp__notebook__list_ideas",
+    SAVE, ENHANCE, READ_MSGS, GEN, "mcp__notebook__list_ideas",
 ]
 
 

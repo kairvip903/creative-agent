@@ -47,6 +47,15 @@ Mở http://localhost:8000
 
 ![Đồng cỏ làm việc](office-screenshot.png)
 
+## 🖼️ Tạo ảnh như thật
+Claude không tự vẽ được ảnh pixel, nên Hoa (và Leo, Cubi, Vy khi cần) gọi AI vẽ ảnh **FLUX** qua tool `generate_image`:
+- **Cloudflare Workers AI** (miễn phí ~100+ ảnh/ngày, ổn định): chạy `sudo bash deploy/install.sh --image-key ten-mien`
+  rồi dán Account ID + API Token lấy ở dash.cloudflare.com → Workers AI → Use REST API
+- Chưa nhập key thì dùng **Pollinations** (miễn phí, không cần key, có lúc chậm)
+
+Ảnh lưu ở `workspace/images/`. Hoa viết prompt tiếng Anh chi tiết, tạo 2 phương án, tự xem lại rồi sửa prompt nếu chưa đẹp,
+cuối cùng làm nét bằng `enhance_image`. Cần file vector (SVG) thì nói rõ "làm file SVG".
+
 ## 📱 Chạy trên điện thoại
 Server chạy trên máy tính, điện thoại mở bằng trình duyệt (Safari/Chrome):
 1. Máy tính và điện thoại **cùng một mạng Wi-Fi**

@@ -3,8 +3,12 @@
 #   sudo bash deploy/install.sh                 → truy cập bằng http://IP-VPS:8000
 #   sudo bash deploy/install.sh ten-mien.com    → có HTTPS tự động qua Caddy
 set -euo pipefail
-# Đăng nhập Claude lại: sudo bash deploy/install.sh --relogin ten-mien
-RELOGIN=0; if [ "${1:-}" = "--relogin" ]; then RELOGIN=1; shift; fi
+# Đăng nhập Claude lại:        sudo bash deploy/install.sh --relogin ten-mien
+# Nhập key Cloudflare tạo ảnh:  sudo bash deploy/install.sh --image-key ten-mien
+RELOGIN=0; IMAGEKEY=0
+while [ -n "${1:-}" ]; do
+  case "$1" in --relogin) RELOGIN=1; shift ;; --image-key) IMAGEKEY=1; shift ;; *) break ;; esac
+done
 DOMAIN="${1:-}"
 APP=/opt/creative-agent
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -85,6 +89,36 @@ END { print tok }
   has_auth || echo "❌ Token/key không hợp lệ (phải bắt đầu bằng sk-ant-). Thử lại."
 done
 echo "    ✔ Đã có thông tin đăng nhập Claude"
+
+# Tạo ảnh như thật: Cloudflare Workers AI (FLUX) — miễn phí, cần Account ID + API Token
+if [ "$IMAGEKEY" = 1 ]; then
+  sed -i '/^CF_ACCOUNT_ID=/d; /^CF_API_TOKEN=/d' "$ENV"
+  echo
+  echo "Lấy key Cloudflare (miễn phí) bằng Safari:"
+  echo "  1) Vào dash.cloudflare.com → bấm vào tài khoản → menu 'Workers AI' (hoặc 'AI')"
+  echo "     → 'Use REST API' → copy 'Account ID'"
+  echo "  2) Cùng trang đó bấm 'Create a Workers AI API Token' → 'Create API Token' → copy token"
+  read -rp "Dán Account ID: " CFA </dev/tty
+  read -rsp "Dán API Token (sẽ không hiện): " CFT </dev/tty; echo
+  CFA=$(echo "$CFA" | tr -d '[:space:]'); CFT=$(echo "$CFT" | tr -d '[:space:]')
+  if [ -n "$CFA" ] && [ -n "$CFT" ]; then
+    printf 'CF_ACCOUNT_ID=%s\nCF_API_TOKEN=%s\n' "$CFA" "$CFT" >> "$ENV"
+    if curl -s -m 20 -H "Authorization: Bearer $CFT" https://api.cloudflare.com/client/v4/user/tokens/verify | grep -q '"active"' \
+      || curl -s -m 20 -H "Authorization: Bearer $CFT" "https://api.cloudflare.com/client/v4/accounts/$CFA/tokens/verify" | grep -q '"active"'; then
+      echo "    ✔ Token Cloudflare hợp lệ"
+    else
+      echo "    ⚠️  Chưa kiểm tra được token (có thể copy thiếu). Nếu tạo ảnh lỗi, chạy lại với --image-key"
+    fi
+  else
+    echo "    Bỏ qua (thiếu Account ID hoặc token)"
+  fi
+fi
+if grep -q '^CF_API_TOKEN=' "$ENV"; then
+  echo "    ✔ Tạo ảnh như thật: Cloudflare Workers AI"
+else
+  echo "    ℹ️  Tạo ảnh như thật: dùng Pollinations (miễn phí, không cần key, có lúc chậm)."
+  echo "       Muốn ổn định hơn: chạy lại script kèm --image-key để nhập key Cloudflare miễn phí."
+fi
 TOKEN=$(grep ^OFFICE_TOKEN= "$ENV" | cut -d= -f2)
 
 # Chọn cổng trống (VPS có thể đang chạy app khác ở 8000)

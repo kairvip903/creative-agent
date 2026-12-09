@@ -64,6 +64,7 @@ TOOL_LABELS = {
     "mcp__notebook__save_idea": "💡 Lưu ý tưởng", "mcp__notebook__list_ideas": "📒 Xem sổ ý tưởng",
     "mcp__notebook__enhance_image": "✨ Nâng cấp ảnh",
     "mcp__notebook__read_team_messages": "📨 Đọc tin của team",
+    "mcp__notebook__generate_image": "🖼️ Đang tạo ảnh AI",
 }
 
 
