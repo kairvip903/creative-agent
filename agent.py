@@ -6,7 +6,10 @@ Mọi file được tạo ra nằm trong thư mục ./workspace
 """
 
 import asyncio
+import json
 import os
+import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +33,7 @@ WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
 (WORKSPACE / "uploads").mkdir(exist_ok=True)
 IDEAS_FILE = WORKSPACE / "ideas.md"
+CHAT_LOG = WORKSPACE / ".chat-log.jsonl"  # nhật ký chung của cả team (file ẩn)
 
 
 # ---------- Nâng cấp chất lượng ảnh (dùng chung cho nút ✨ và cho agent) ----------
@@ -57,6 +61,73 @@ def enhance_image_file(rel_path: str, scale: int = 2) -> str:
     out = src.with_name(f"{src.stem}_x{scale}_hd.png")
     rgb.save(out, optimize=True)
     return out.relative_to(root).as_posix()
+
+
+# ---------- Nhật ký chat chung: để các con đọc tin của nhau khi người dùng yêu cầu ----------
+def _plain(s: str) -> str:
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def resolve_name(name: str) -> str | None:
+    """'Leo' / 'leo' / 'idea-davinci' / 'bo' (Bọ) → key của nhân viên; 'An' → 'manager'."""
+    n = _plain(name.strip().lstrip("@"))
+    if n in ("an", "manager", "truong nhom"):
+        return "manager"
+    for k, (nm, _) in PERSONAS.items():
+        if n in (k, _plain(nm)):
+            return k
+    return None
+
+
+def display_name(key: str) -> str:
+    return "An" if key == "manager" else PERSONAS.get(key, (key,))[0] if key != "user" else "Người dùng"
+
+
+def log_chat(who: str, text: str, to: str | None = None) -> None:
+    entry = {"t": datetime.now().strftime("%d/%m %H:%M"), "who": who, "to": to, "text": text}
+    with CHAT_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    if CHAT_LOG.stat().st_size > 2_000_000:  # giữ file gọn: chỉ giữ 1500 tin gần nhất
+        lines = CHAT_LOG.read_text(encoding="utf-8").splitlines()[-1500:]
+        CHAT_LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def recent_messages(key: str | None = None, limit: int = 15) -> str:
+    """Tin gần đây của 1 nhân viên (kèm tin người dùng gửi riêng cho nó), hoặc của cả team nếu key=None."""
+    if not CHAT_LOG.exists():
+        return "(Chưa có tin nhắn nào.)"
+    rows = []
+    for line in CHAT_LOG.read_text(encoding="utf-8").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if key is None or e["who"] == key or (e["who"] == "user" and e.get("to") == key):
+            rows.append(e)
+    out = []
+    for e in rows[-max(1, min(limit, 60)):]:
+        who = "Người dùng" + (f" → {display_name(e['to'])}" if e.get("to") else " → cả team") if e["who"] == "user" else display_name(e["who"])
+        text = e["text"] if len(e["text"]) <= 1500 else e["text"][:1500] + "…"
+        out.append(f"[{e['t']}] {who}: {text}")
+    return "\n\n".join(out) or "(Không có tin nhắn nào.)"
+
+
+MENTION = re.compile(r"@([\wÀ-ỹ\-]+)")
+
+
+def expand_mentions(text: str, me: str) -> str:
+    """'@Leo' trong tin nhắn → đính kèm tin gần đây của Leo để con đang được hỏi đọc luôn."""
+    keys = []
+    for m in MENTION.findall(text):
+        k = "all" if _plain(m) in ("team", "all", "ca-team", "moinguoi") else resolve_name(m)
+        if k and k != me and k not in keys:
+            keys.append(k)
+    if not keys:
+        return text
+    blocks = [f"\n\n--- Tin nhắn gần đây của {'cả team' if k == 'all' else display_name(k)} (người dùng cho bạn đọc) ---\n"
+              + recent_messages(None if k == "all" else k, 30 if k == "all" else 15) for k in keys]
+    return text + "".join(blocks)
 
 
 # ---------- Tool tự định nghĩa ----------
@@ -93,10 +164,24 @@ async def enhance_image(args):
         return {"content": [{"type": "text", "text": f"Lỗi nâng cấp ảnh: {e}"}], "is_error": True}
 
 
-notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas, enhance_image])
-SAVE, ENHANCE = "mcp__notebook__save_idea", "mcp__notebook__enhance_image"
-DEV_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
-IDEA_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", SAVE, ENHANCE]
+@tool(
+    "read_team_messages",
+    "Đọc tin nhắn gần đây của một nhân viên khác trong team (name: Leo, Cubi, Bảo, Vy, Hoa, Rich, Linh, Knut, Bọ, Tra, An) "
+    "hoặc của cả team (name để trống). CHỈ dùng khi người dùng yêu cầu đọc/xem/tham khảo tin nhắn của người khác.",
+    {"name": str, "limit": int},
+)
+async def read_team_messages(args):
+    name = (args.get("name") or "").strip()
+    key = resolve_name(name) if name and _plain(name) not in ("team", "ca team", "all") else None
+    if name and key is None and _plain(name) not in ("team", "ca team", "all"):
+        return {"content": [{"type": "text", "text": f"Không có nhân viên tên '{name}'."}], "is_error": True}
+    return {"content": [{"type": "text", "text": recent_messages(key, args.get("limit") or 15)}]}
+
+
+notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas, enhance_image, read_team_messages])
+SAVE, ENHANCE, READ_MSGS = "mcp__notebook__save_idea", "mcp__notebook__enhance_image", "mcp__notebook__read_team_messages"
+DEV_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", READ_MSGS]
+IDEA_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", SAVE, ENHANCE, READ_MSGS]
 
 # ---------- Tên + vai trò hiển thị (khớp với TEAM trong static/app.js) ----------
 PERSONAS = {
@@ -133,7 +218,7 @@ AGENTS = {
             "Khi dựng: dùng ffmpeg qua Bash (đã cài sẵn), giữ file gốc nguyên vẹn, xuất file mới vào workspace, "
             "in ra lệnh đã dùng. Lưu ý tưởng hay bằng tool save_idea."
         ),
-        tools=["Read", "Write", "Bash", "Glob", SAVE],
+        tools=["Read", "Write", "Bash", "Glob", SAVE, READ_MSGS],
     ),
     "image-maker": AgentDefinition(
         description=(
@@ -245,13 +330,14 @@ AGENTS = {
             "không sao chép nguyên tác phẩm của người khác). Ghi báo cáo vào workspace/references/bao-cao.md "
             "và lưu điểm chính bằng save_idea."
         ),
-        tools=["WebSearch", "WebFetch", "Read", "Write", "Bash", "Glob", SAVE],
+        tools=["WebSearch", "WebFetch", "Read", "Write", "Bash", "Glob", SAVE, READ_MSGS],
     ),
 }
 
 ROSTER = "\n".join(f"- '{k}': {PERSONAS[k][0]} — {PERSONAS[k][1]}" for k in AGENTS)
 COMMON = f"""Thư mục làm việc: {WORKSPACE}. Mọi file tạo ra phải nằm trong đó.
 File người dùng gửi nằm trong workspace/uploads/ (tin nhắn có dòng [File đính kèm: uploads/...]).
+Khi người dùng bảo đọc/xem tin nhắn của nhân viên khác, dùng tool read_team_messages (tin có kèm khối "Tin nhắn gần đây của ..." thì đọc luôn khối đó); ngoài ra không tự đọc tin của người khác.
 Trả lời bằng tiếng Việt, thân thiện. Kết thúc bằng tóm tắt ngắn và đường dẫn file đã tạo (nếu có)."""
 
 SYSTEM_PROMPT = f"""Bạn là An — trưởng nhóm của Creative Agent, một team các con "claw" làm việc trên lưng bò sữa giữa đồng cỏ.
@@ -269,7 +355,7 @@ Người dùng đã thấy câu trả lời của nhân viên trên màn hình: 
 
 ALL_TOOLS = [
     "Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Agent",
-    SAVE, ENHANCE, "mcp__notebook__list_ideas",
+    SAVE, ENHANCE, READ_MSGS, "mcp__notebook__list_ideas",
 ]
 
 

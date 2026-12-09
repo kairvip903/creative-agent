@@ -30,7 +30,8 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from agent import AGENTS, PERSONAS, WORKSPACE, build_options, enhance_image_file
+from agent import (AGENTS, MENTION, PERSONAS, WORKSPACE, build_options, enhance_image_file, expand_mentions,
+                   log_chat, resolve_name)
 
 ROOT = Path(__file__).parent
 UPLOADS = WORKSPACE / "uploads"
@@ -62,6 +63,7 @@ TOOL_LABELS = {
     "WebSearch": "🌐 Tra web", "WebFetch": "🌐 Đọc web",
     "mcp__notebook__save_idea": "💡 Lưu ý tưởng", "mcp__notebook__list_ideas": "📒 Xem sổ ý tưởng",
     "mcp__notebook__enhance_image": "✨ Nâng cấp ảnh",
+    "mcp__notebook__read_team_messages": "📨 Đọc tin của team",
 }
 
 
@@ -132,7 +134,13 @@ async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str, me: st
             who = owner.get(msg.parent_tool_use_id or "", me)
             for b in msg.content:
                 if isinstance(b, TextBlock) and b.text.strip():
+                    log_chat(who, b.text)
                     await send({"type": "say", "agent": who, "text": b.text})
+                elif isinstance(b, ToolUseBlock) and b.name.endswith("read_team_messages"):
+                    src = resolve_name(b.input.get("name") or "")  # tờ giấy bay từ con được đọc sang con đang đọc
+                    if src and src != who:
+                        await send({"type": "handoff", "from": src, "to": who, "task": "📨 Cho đọc tin nhắn"})
+                    await send({"type": "status", "agent": who, "state": "working", "tool": TOOL_LABELS[b.name]})
                 elif isinstance(b, ToolUseBlock):
                     target = b.input.get("subagent_type") if b.name in ("Agent", "Task") else None
                     if target in AGENTS:
@@ -208,6 +216,7 @@ async def demo_stream(ws: WebSocket, agent: str, text: str) -> None:
     for i in range(0, len(text), 6):
         await ws.send_json({"type": "stream", "agent": agent, "text": text[i:i + 6]})
         await asyncio.sleep(0.04)
+    log_chat(agent, text)
     await ws.send_json({"type": "say", "agent": agent, "text": text})
 
 
@@ -219,6 +228,13 @@ async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
     if me != "manager":  # nói chuyện trực tiếp với 1 con
         name = PERSONAS[me][0]
         await send({"type": "status", "agent": me, "state": "thinking"}); await wait(1.2)
+        read = [k for k in dict.fromkeys(resolve_name(m) for m in MENTION.findall(prompt)) if k and k != me]
+        if read:
+            names = ", ".join("An" if k == "manager" else PERSONAS[k][0] for k in read)
+            await demo_stream(ws, me, f"📨 Đã đọc tin nhắn của {names}. Mình góp ý tiếp theo hướng đó nhé!")
+            await send({"type": "status", "agent": me, "state": "idle"})
+            await send({"type": "done", "ok": True, "cost": 0, "turns": 0, "detail": "demo"})
+            return
         await demo_stream(ws, me, f"{name} đây! Sếp gọi riêng mình à? Để mình lo việc này 💪")
         for tool, text in DEMO_LINES[me]:
             await send({"type": "status", "agent": me, "state": "working", "tool": tool}); await wait(1.5)
@@ -235,7 +251,7 @@ async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
 
     await send({"type": "status", "agent": "manager", "state": "thinking"}); await wait(1.5)
     names = ", ".join(PERSONAS[a][0] for a in picks)
-    await send({"type": "say", "agent": "manager", "text": f"Ok sếp! Mình chia việc cho {names} nhé."})
+    await demo_stream(ws, "manager", f"Ok sếp! Mình chia việc cho {names} nhé.")
     for a in picks:
         await wait(0.8)
         await send({"type": "handoff", "from": "manager", "to": a, "task": prompt[:80]})
@@ -246,7 +262,7 @@ async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
         for a in picks:
             tool, text = DEMO_LINES[a][step]
             await send({"type": "status", "agent": a, "state": "working", "tool": tool}); await wait(1.4)
-            await send({"type": "say", "agent": a, "text": text}); await wait(0.5)
+            log_chat(a, text); await send({"type": "say", "agent": a, "text": text}); await wait(0.5)
     if "image-maker" in picks:
         demo_svg()
     for a in picks:
@@ -254,7 +270,7 @@ async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
         await send({"type": "handoff", "from": a, "to": "manager", "task": "Báo cáo kết quả"})
         await send({"type": "status", "agent": a, "state": "idle"})
     await send({"type": "status", "agent": "manager", "state": "thinking"}); await wait(1.2)
-    await send({"type": "say", "agent": "manager", "text": "Xong hết rồi sếp ơi! File nằm ở mục Sản phẩm bên phải 👉"})
+    await demo_stream(ws, "manager", "Xong hết rồi sếp ơi! File nằm ở mục Sản phẩm bên phải 👉")
     await send({"type": "status", "agent": "manager", "state": "idle"})
     await send({"type": "done", "ok": True, "cost": 0, "turns": 0, "detail": "demo"})
     await send({"type": "files", "files": list_files()})
@@ -273,6 +289,12 @@ async def ws_endpoint(ws: WebSocket):
             data = await ws.receive_json()
             text = data.get("text", "")
             me = data.get("to") if data.get("to") in AGENTS else "manager"
+            log_chat("user", text, None if me == "manager" else me)
+            for m in dict.fromkeys(MENTION.findall(text)):  # @Leo → giấy bay từ Leo sang con đang được hỏi
+                src = resolve_name(m)
+                if src and src != me:
+                    await ws.send_json({"type": "handoff", "from": src, "to": me, "task": "📨 Cho đọc tin nhắn"})
+            text = expand_mentions(text, me)
             if DEMO:
                 await run_demo(ws, text, me)
                 continue

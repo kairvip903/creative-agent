@@ -64,7 +64,10 @@ body { display: flex; }
 #composer.direct #send { background: var(--c); color: #111; }
 #attach { background: #23263a; border: 1px solid #ffffff20; border-radius: 8px; font-size: 18px; padding: 0 10px; cursor: pointer; }
 #attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
-#attachments[hidden] { display: none; }
+#attachments[hidden], #mention[hidden] { display: none; }
+#mention { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 0; align-items: center; }
+#mention .mh { font-size: 11px; opacity: .7; }
+#mention button { background: #23263a; border: 1px solid #ffffff20; border-radius: 12px; padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .att { background: #2c3048; border-radius: 12px; padding: 3px 4px 3px 9px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att button { background: none; border: 0; color: #aab; cursor: pointer; font-size: 12px; }
 #panel.drop { outline: 2px dashed #7b6cff; outline-offset: -6px; }

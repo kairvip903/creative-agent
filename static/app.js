@@ -1300,3 +1300,28 @@ setInterval(() => {
     if (sec >= 3) el.textContent = `${base} · ${sec}s`;
   }
 }, 1000);
+
+// ---------------- Gõ @ để cho con đang chat đọc tin của con khác ----------------
+const mentionEl = document.getElementById("mention");
+const plain = (t) => t.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function updateMention() {
+  const before = input.value.slice(0, input.selectionStart);
+  const m = before.match(/@([^\s@]*)$/);
+  if (!m) { mentionEl.hidden = true; return; }
+  const q = plain(m[1]);
+  const opts = [["team", "Cả team", "#9aa"], ...Object.entries(TEAM).filter(([k]) => k !== selected).map(([k, c]) => [c.name, c.name, c.color])]
+    .filter(([, n]) => plain(n).startsWith(q) || plain(n).includes(q));
+  if (!opts.length) { mentionEl.hidden = true; return; }
+  mentionEl.innerHTML = `<span class="mh">📨 Cho đọc tin của:</span>` + opts.map(([v, n, c]) => `<button type="button" data-v="${v}" style="color:${c}">@${n}</button>`).join("");
+  mentionEl.hidden = false;
+  mentionEl.querySelectorAll("button").forEach((b) => (b.onmousedown = (e) => {
+    e.preventDefault();
+    const pos = input.selectionStart, start = before.length - m[0].length;
+    input.value = input.value.slice(0, start) + "@" + b.dataset.v + " " + input.value.slice(pos);
+    const caret = start + b.dataset.v.length + 2; input.setSelectionRange(caret, caret);
+    mentionEl.hidden = true; input.focus();
+  }));
+}
+input.addEventListener("input", updateMention);
+input.addEventListener("click", updateMention);
+input.addEventListener("blur", () => setTimeout(() => (mentionEl.hidden = true), 150));
