@@ -12,6 +12,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1
 
 echo "==> Cài gói hệ thống"
+# Dọn nguồn Caddy hỏng từ lần cài dở trước (nếu Caddy chưa được cài thật)
+command -v caddy >/dev/null || rm -f /etc/apt/sources.list.d/caddy-stable.list
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core curl >/dev/null
 
