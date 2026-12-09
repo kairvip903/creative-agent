@@ -23,6 +23,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeSDKClient,
     ResultMessage,
+    StreamEvent,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -122,7 +123,12 @@ async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str, me: st
     await send({"type": "status", "agent": me, "state": "thinking"})
     await client.query(prompt)
     async for msg in client.receive_response():
-        if isinstance(msg, AssistantMessage):
+        if isinstance(msg, StreamEvent):  # chữ đang được gõ ra → hiện dần trên giao diện
+            ev = msg.event
+            if ev.get("type") == "content_block_delta" and ev.get("delta", {}).get("type") == "text_delta":
+                who = owner.get(msg.parent_tool_use_id or "", me)
+                await send({"type": "stream", "agent": who, "text": ev["delta"].get("text", "")})
+        elif isinstance(msg, AssistantMessage):
             who = owner.get(msg.parent_tool_use_id or "", me)
             for b in msg.content:
                 if isinstance(b, TextBlock) and b.text.strip():
@@ -197,6 +203,14 @@ def demo_svg() -> None:
         encoding="utf-8")
 
 
+async def demo_stream(ws: WebSocket, agent: str, text: str) -> None:
+    """Giả lập chữ hiện dần như khi Claude đang gõ."""
+    for i in range(0, len(text), 6):
+        await ws.send_json({"type": "stream", "agent": agent, "text": text[i:i + 6]})
+        await asyncio.sleep(0.04)
+    await ws.send_json({"type": "say", "agent": agent, "text": text})
+
+
 async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
     """Kịch bản giả lập để xem giao diện mà không tốn tiền gọi Claude."""
     send, p = ws.send_json, prompt.lower()
@@ -205,10 +219,10 @@ async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
     if me != "manager":  # nói chuyện trực tiếp với 1 con
         name = PERSONAS[me][0]
         await send({"type": "status", "agent": me, "state": "thinking"}); await wait(1.2)
-        await send({"type": "say", "agent": me, "text": f"{name} đây! Sếp gọi riêng mình à? Để mình lo việc này 💪"})
+        await demo_stream(ws, me, f"{name} đây! Sếp gọi riêng mình à? Để mình lo việc này 💪")
         for tool, text in DEMO_LINES[me]:
             await send({"type": "status", "agent": me, "state": "working", "tool": tool}); await wait(1.5)
-            await send({"type": "say", "agent": me, "text": text}); await wait(0.5)
+            await demo_stream(ws, me, text); await wait(0.5)
         if me == "image-maker":
             demo_svg()
         await send({"type": "status", "agent": me, "state": "idle"})

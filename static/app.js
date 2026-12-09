@@ -945,6 +945,7 @@ function setState(key, state, tool) {
   w.state = state;
   w.labelEl.querySelector(".dot").className = "dot " + state;
   w.labelEl.querySelector(".tool").textContent = state === "working" ? tool || "" : state === "thinking" ? "💭 …" : "";
+  w.since = performance.now();
   w.cow.forceGraze = state === "idle" ? false : undefined;
   renderTeam();
 }
@@ -1101,6 +1102,7 @@ function appendMsg(e) {
   div.innerHTML = e.kind === "sys" || e.kind === "err" ? esc(e.text)
     : `<div class="who">${e.kind === "user" ? `🧑 Bạn${e.to ? " → " + TEAM[e.to].name : " → cả team"}` : `${cfg.name} · ${cfg.role}`}</div><div class="body">${esc(e.text)}</div>`;
   chatEl.appendChild(div);
+  e.el = div;
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 // chạm vào con nào → nói chuyện riêng với con đó (An = cả team)
@@ -1213,6 +1215,7 @@ async function enhance(path, btn) {
 // ---------------- Kết nối server ----------------
 const input = document.getElementById("input"), sendBtn = document.getElementById("send");
 let ws, busy = false;
+const live = {}; // tin nhắn đang được gõ dở của từng con
 function setBusy(b) { busy = b; sendBtn.disabled = b; sendBtn.textContent = b ? "…" : "Gửi"; }
 
 function connect() {
@@ -1232,10 +1235,22 @@ function handle(m) {
       if (!log.length) addLog({ kind: "sys", text: "👋 Team đã có mặt đầy đủ. Hãy giao việc ở ô bên dưới!" });
       break;
     case "status": setState(m.agent, m.state, m.tool); break;
-    case "say":
-      say(m.agent, m.text);
-      addLog({ agent: m.agent, text: m.text, agents: [m.agent] });
+    case "stream": { // chữ đang gõ ra dần
+      if (!TEAM[m.agent]) break;
+      let e = live[m.agent];
+      if (!e) { e = live[m.agent] = { agent: m.agent, text: "", agents: [m.agent] }; addLog(e); setState(m.agent, "working", "✍️ Đang viết…"); }
+      e.text += m.text;
+      if (e.el) { e.el.querySelector(".body").textContent = e.text; chatEl.scrollTop = chatEl.scrollHeight; }
+      say(m.agent, e.text.length > 150 ? "…" + e.text.slice(-150) : e.text);
       break;
+    }
+    case "say": {
+      say(m.agent, m.text);
+      const e = live[m.agent];
+      if (e) { e.text = m.text; if (e.el) e.el.querySelector(".body").textContent = m.text; delete live[m.agent]; }
+      else addLog({ agent: m.agent, text: m.text, agents: [m.agent] });
+      break;
+    }
     case "handoff": {
       handoffAnim(m.from, m.to);
       const a = TEAM[m.from]?.name, b = TEAM[m.to]?.name;
@@ -1244,11 +1259,13 @@ function handle(m) {
     }
     case "files": renderFiles(m.files); break;
     case "done":
+      Object.keys(live).forEach((k) => delete live[k]);
       Object.keys(workers).forEach((k) => { setState(k, "idle"); workers[k].jump = 0.5; });
       addLog({ kind: m.ok ? "sys" : "err", text: m.ok ? `✅ Hoàn thành${m.cost ? ` · $${m.cost.toFixed(3)}` : ""}` : `⚠️ Có lỗi, việc chưa xong (${m.detail})` });
       setBusy(false);
       break;
     case "error":
+      Object.keys(live).forEach((k) => delete live[k]);
       Object.keys(workers).forEach((k) => setState(k, "idle"));
       addLog({ kind: "err", text: "Lỗi: " + m.text });
       setBusy(false);
@@ -1272,3 +1289,14 @@ function submit(text) {
 document.getElementById("composer").onsubmit = (e) => { e.preventDefault(); submit(input.value); };
 input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(input.value); } });
 document.querySelectorAll("#suggest button").forEach((b) => (b.onclick = () => submit(b.textContent)));
+
+// đếm giây khi đang nghĩ / đang làm, để biết con nào đang bận bao lâu
+setInterval(() => {
+  for (const w of Object.values(workers)) {
+    if (w.state !== "thinking" && w.state !== "working") continue;
+    const sec = Math.round((performance.now() - (w.since || 0)) / 1000);
+    const el = w.labelEl.querySelector(".tool");
+    const base = (el.dataset.base = w.state === "thinking" ? "💭 Đang nghĩ" : el.textContent.replace(/ · \d+s$/, ""));
+    if (sec >= 3) el.textContent = `${base} · ${sec}s`;
+  }
+}, 1000);

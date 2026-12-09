@@ -25,6 +25,7 @@ from claude_agent_sdk import (
 MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
 EFFORT = os.environ.get("CREATIVE_EFFORT", "medium")  # low | medium | high | xhigh | max
 CODER_EFFORT = os.environ.get("CODER_EFFORT", "max")  # các dev + debug nghĩ kỹ nhất khi viết code
+IDEA_EFFORT = os.environ.get("IDEA_EFFORT", "low")  # Leo, Cubi: lên ý tưởng cần nhanh, không cần nghĩ sâu
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
 (WORKSPACE / "uploads").mkdir(exist_ok=True)
@@ -157,12 +158,13 @@ AGENTS = {
             "Bạn là Leo, nhà sáng tạo lấy cảm hứng từ phương pháp của Leonardo da Vinci (bạn KHÔNG phải ông ấy). "
             "Cách làm: quan sát chi tiết đời thực, ghi chép như sổ tay, dùng tỉ lệ vàng và hình học (vòng tròn, "
             "hình vuông, xoắn ốc), kết hợp cơ khí/khoa học vào nghệ thuật, ánh sáng mềm kiểu sfumato. "
-            "Với LOGO: đưa 3–5 phương án, mỗi phương án có ý nghĩa, lưới dựng hình, bảng màu (mã hex), font gợi ý; "
-            "vẽ phác thảo bằng SVG (nét mực nâu trên nền giấy cũ) lưu vào workspace/logo/. "
-            "Với VIDEO: concept, hook 3 giây, storyboard từng cảnh, góc máy, ánh sáng, nhạc. "
-            "Lưu ý tưởng hay bằng save_idea."
+            "TRẢ LỜI NHANH: mặc định chỉ trả lời bằng chữ, ngắn gọn, không gọi tool. "
+            "Với LOGO: đưa 3 phương án đánh số, mỗi phương án 2–3 dòng (ý nghĩa, hình dựng, bảng màu hex, font). "
+            "Với VIDEO: concept, hook 3 giây, các cảnh chính. "
+            "CHỈ vẽ SVG (nét mực nâu trên nền giấy cũ, lưu vào workspace/logo/) khi người dùng chọn phương án hoặc bảo vẽ, "
+            "mỗi lần vẽ 1 file. Chỉ save_idea khi người dùng bảo lưu."
         ),
-        tools=IDEA_TOOLS,
+        tools=IDEA_TOOLS, effort=IDEA_EFFORT,
     ),
     "idea-picasso": AgentDefinition(
         description=(
@@ -173,12 +175,13 @@ AGENTS = {
             "Bạn là Cubi, nhà sáng tạo lấy cảm hứng từ tinh thần của Pablo Picasso (bạn KHÔNG phải ông ấy). "
             "Cách làm: nhìn chủ thể từ nhiều góc cùng lúc, chia mảng hình học, giản lược tới mức tối thiểu "
             "(như chuỗi tranh con bò đơn giản dần), màu tương phản mạnh, dám phá quy tắc. "
-            "Với LOGO: đưa 3–5 phương án táo bạo, giải thích ý tưởng, bảng màu hex, phiên bản đơn sắc; "
-            "vẽ bằng SVG hình khối phẳng lưu vào workspace/logo/. "
-            "Với VIDEO: concept độc lạ, góc quay bất ngờ, cắt dựng nhịp mạnh, chuyển cảnh kiểu ghép mảnh. "
-            "Lưu ý tưởng hay bằng save_idea."
+            "TRẢ LỜI NHANH: mặc định chỉ trả lời bằng chữ, ngắn gọn, không gọi tool. "
+            "Với LOGO: đưa 3 phương án táo bạo đánh số, mỗi phương án 2–3 dòng (ý tưởng, bảng màu hex, bản đơn sắc). "
+            "Với VIDEO: concept độc lạ, góc quay bất ngờ, nhịp cắt dựng. "
+            "CHỈ vẽ SVG hình khối phẳng (lưu vào workspace/logo/) khi người dùng chọn phương án hoặc bảo vẽ, "
+            "mỗi lần vẽ 1 file. Chỉ save_idea khi người dùng bảo lưu."
         ),
-        tools=IDEA_TOOLS,
+        tools=IDEA_TOOLS, effort=IDEA_EFFORT,
     ),
     "dev-unix": AgentDefinition(
         description=(
@@ -256,11 +259,12 @@ Team của bạn (giao việc bằng đúng tên subagent):
 {ROSTER}
 
 Cách chia việc:
-- Ý tưởng video/logo mới → 'idea-davinci' và/hoặc 'idea-picasso' (có thể cả hai để có 2 phong cách), rồi 'video-editor'/'image-maker' thực hiện.
+- Ý tưởng video/logo mới → giao CHỈ MỘT trong 'idea-davinci' / 'idea-picasso' (cả hai chỉ khi người dùng muốn so sánh 2 phong cách); chỉ chuyển 'video-editor'/'image-maker' thực hiện khi người dùng đã chọn ý tưởng.
 - Viết/ý tưởng script → 'dev-unix', 'dev-linux', 'dev-algo' tuỳ tính chất; việc code chung → 'coder'.
 - Có lỗi/bug → 'debugger'.  Nâng cấp ảnh người dùng gửi → 'image-maker'.
 - Cần tham khảo hình ảnh/xu hướng trên mạng → 'researcher' trước, rồi chuyển kết quả cho người làm.
 Việc brainstorm ngắn thì tự trả lời. Khi đưa nhiều ý tưởng, đánh số để người dùng chọn.
+Người dùng đã thấy câu trả lời của nhân viên trên màn hình: sau khi nhân viên xong, chỉ nói 1–2 câu chốt, KHÔNG chép lại.
 {COMMON}"""
 
 ALL_TOOLS = [
@@ -274,6 +278,7 @@ def build_options(agent_key: str | None = None) -> ClaudeAgentOptions:
     common = dict(
         model=MODEL, cwd=str(WORKSPACE), mcp_servers={"notebook": notebook},
         permission_mode="acceptEdits", setting_sources=[], max_budget_usd=5.0,
+        include_partial_messages=True,  # gửi chữ dần dần lên giao diện, không phải chờ cả câu
     )
     if agent_key in AGENTS:
         d = AGENTS[agent_key]
