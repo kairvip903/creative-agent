@@ -173,10 +173,9 @@ DEMO_KEYWORDS = {
     "video-editor": ["video", "clip", "tiktok", "reel", "dựng"],
     "image-maker": ["ảnh", "hình", "thumbnail", "poster", "banner", "nâng cấp"],
     "researcher": ["tham khảo", "tra", "xu hướng", "trend", "đẹp"],
-    "coder": ["web", "app", "lập trình"],
-    "dev-unix": ["script", "cli", "shell"],
-    "dev-linux": ["server", "vps", "git", "tự động"],
-    "dev-algo": ["thuật toán", "tối ưu", "nhanh"],
+    "luau-logic": ["roblox", "luau", "game", "datastore", "remote", "hệ thống"],
+    "luau-gui": ["gui", "giao diện", "menu", "hud", "shop", "nút"],
+    "web-dev": ["web", "html", "css", "react", "api", "landing"],
     "debugger": ["lỗi", "bug", "debug", "error", "sửa"],
 }
 DEMO_LINES = {
@@ -190,16 +189,14 @@ DEMO_LINES = {
                     ("✨ Nâng cấp ảnh", "Đã xuất thumbnail.svg + bản HD vào workspace 🎨")],
     "researcher": [("🌐 Tra web", "Đang lướt Behance, Dribbble, Reddit r/logodesign tìm xu hướng 2026…"),
                    ("📝 Viết file", "Báo cáo tham khảo: 6 link nguồn, bảng màu #1B1F3B #F4C542 #FF5D8F.")],
-    "coder": [("📝 Viết file", "Viết app xong, thêm chú thích cho dễ đọc."),
-              ("⌨️ Chạy lệnh", "Chạy thử: 3/3 test pass ✅")],
-    "dev-unix": [("📝 Viết file", "3 script nhỏ: resize | watermark | upload — ghép bằng pipe."),
-                 ("⌨️ Chạy lệnh", "ls *.jpg | ./resize | ./watermark → chạy ngon, exit 0.")],
-    "dev-linux": [("📝 Viết file", "Viết systemd timer chạy backup lúc 3h sáng."),
-                  ("⌨️ Chạy lệnh", "git commit -m 'add nightly backup' — commit nhỏ, rõ ràng 🐧")],
-    "dev-algo": [("📝 Viết file", "Đổi vòng lặp O(n²) sang dùng dict → O(n)."),
-                 ("⌨️ Chạy lệnh", "Test 10⁶ phần tử: 0.3s thay vì 41s 📐")],
-    "debugger": [("⌨️ Chạy lệnh", "Tái hiện lỗi: KeyError 'name' ở dòng 42."),
-                 ("✏️ Sửa file", "Nguyên nhân: API trả về None. Đã sửa + chạy lại: hết lỗi 🐞✅")],
+    "luau-logic": [("📝 Viết file", "Viết ShopService.server.luau: kiểm tra tiền trên server, rate limit RemoteEvent 🛡️"),
+                   ("⌨️ Chạy lệnh", "luau-compile ok ✅ — đặt file vào ServerScriptService, tạo RemoteEvent 'BuyItem'.")],
+    "luau-gui": [("📝 Viết file", "Dựng ShopGui bằng Scale + UICorner + UIStroke, nút to cho điện thoại 📱"),
+                 ("⌨️ Chạy lệnh", "Thêm Tween mở/đóng menu 0.25s, gọi BuyItem:FireServer() khi bấm mua ✨")],
+    "web-dev": [("📝 Viết file", "Landing page HTML/CSS thuần, mobile-first, ảnh nén WebP 🌐"),
+                ("⌨️ Chạy lệnh", "python3 -m http.server → mở thử ổn trên màn hình 390px ✅")],
+    "debugger": [("⌨️ Chạy lệnh", "Tái hiện lỗi: attempt to index nil with 'Humanoid' ở dòng 42."),
+                 ("✏️ Sửa file", "Nguyên nhân: nhân vật chưa load xong. Thêm WaitForChild + CharacterAdded: hết lỗi 🐞✅")],
 }
 
 

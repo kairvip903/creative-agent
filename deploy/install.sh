@@ -21,7 +21,18 @@ echo "==> Cài gói hệ thống"
 # Dọn nguồn Caddy hỏng từ lần cài dở trước (nếu Caddy chưa được cài thật)
 command -v caddy >/dev/null || rm -f /etc/apt/sources.list.d/caddy-stable.list
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core curl >/dev/null
+apt-get install -y -qq python3 python3-venv python3-pip ffmpeg fonts-dejavu-core curl unzip >/dev/null
+
+echo "==> Cài công cụ kiểm tra code Luau (luau, luau-compile, luau-analyze) cho dev Roblox"
+if ! command -v luau-compile >/dev/null; then
+  LTMP=$(mktemp -d)
+  if curl -fsSL -m 120 -o "$LTMP/luau.zip" https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip \
+     && unzip -q -o "$LTMP/luau.zip" -d "$LTMP/bin"; then
+    install -m 755 "$LTMP"/bin/luau* /usr/local/bin/ && echo "    ✔ Đã cài Luau"
+  else
+    echo "    ⚠️  Không tải được Luau (bỏ qua — agent vẫn viết code bình thường, chỉ không tự kiểm tra cú pháp)"
+  fi
+fi
 
 echo "==> Tạo user 'agent' (agent chạy lệnh dưới user này, không phải root)"
 id agent &>/dev/null || useradd -m -s /bin/bash agent

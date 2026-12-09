@@ -4,11 +4,11 @@ Agent dùng **Claude Agent SDK** (Python) để viết code, lên ý tưởng & 
 
 ## Cấu trúc
 - `agent.py`: An, trưởng nhóm (agent chính), điều phối 10 subagent:
-  - **coder**: viết, sửa và chạy thử code
+  - **luau-logic**, **luau-gui**: code Luau cho game Roblox (một con lo logic/server, một con lo giao diện)
+  - **web-dev**: code web (trang web, web app, API)
   - **video-editor**: viết kịch bản, storyboard, dựng video bằng ffmpeg/moviepy
   - **image-maker**: tạo ảnh bằng code (SVG/Pillow), nâng cấp ảnh, viết prompt cho AI vẽ ảnh
   - **idea-davinci**, **idea-picasso**: lên ý tưởng video và logo mới theo hai phong cách
-  - **dev-unix**, **dev-linux**, **dev-algo**: viết script và nêu ý tưởng script
   - **debugger**: tái hiện lỗi, tìm nguyên nhân gốc, sửa và chạy lại để kiểm chứng
   - **researcher**: tra cứu ảnh tham khảo trên web và các diễn đàn thiết kế, kèm link nguồn
 - Tool riêng `save_idea` / `list_ideas`: lưu ý tưởng vào `workspace/ideas.md`; `enhance_image`: phóng to và làm nét ảnh
@@ -20,14 +20,13 @@ Mỗi agent là một con "claw" (sinh vật khối vuông có càng), làm vi�
 | Nhân viên | Vai trò | Hình dạng |
 |---|---|---|
 | **An** | Trưởng nhóm (agent chính) | Claw cam cổ điển, đội vương miện vàng, thắt cà vạt |
-| **Bảo** | Lập trình viên (`coder`) | Thân đen, mắt xanh lá, càng hình `< >`, màn hình terminal chạy code trên bụng, ký hiệu `</>` `{ }` bay quanh khi làm việc |
+| **Khoa** | Dev Luau logic (`luau-logic`) | Thân xanh navy, mắt xanh lơ, bảng sơ đồ Server ⇄ Client trên bụng, bánh răng trên đầu, tủ server nháy đèn và gói tin bay qua lại như RemoteEvent |
+| **Mi** | Dev Luau GUI (`luau-gui`) | Thân cam, bảng giao diện SHOP có thanh máu tự đầy và nút sáng lần lượt, cầm bút cảm ứng, các khung MENU/HP/BAG bay quanh |
+| **Nam** | Dev web (`web-dev`) | Thân xanh đen, càng hình `< >`, cửa sổ trình duyệt trên bụng "tải" trang dần, quả địa cầu khung dây trên đầu |
 | **Vy** | Editor video (`video-editor`) | Thân hồng, đầu là nắp clapperboard đập "cạch" khi làm việc, mắt ống kính, càng cầm cuộn phim quay tròn, dải phim bay vòng |
 | **Hoa** | Designer (`image-maker`) | Thân là bức tranh xoáy chuyển động theo phong cách *Đêm đầy sao* của Van Gogh, vương miện hoa hướng dương, cầm cọ vẽ lên giá tranh, bắn hạt màu |
 | **Leo** | Ý tưởng video & logo (`idea-davinci`), cảm hứng Leonardo da Vinci | Thân giấy da có phác thảo và chữ viết ngược như gương, mũ nồi đỏ, râu dài, bút lông ngỗng, bánh răng quay, máy bay vỗ cánh bay vòng, sổ tay tự vẽ dần xoắn ốc vàng |
 | **Cubi** | Ý tưởng video & logo (`idea-picasso`), cảm hứng Pablo Picasso | Thân ghép mảng màu lập thể + áo sọc Breton, hai mắt lệch nhau, mũi tam giác, các mảnh trên thân tách ra khi làm việc, khối hình học bay quanh |
-| **Rich** | Dev script C/Unix (`dev-unix`), cảm hứng Dennis Ritchie | Thân xanh navy, mắt vàng hổ phách kiểu terminal cũ, bảng chữ **C** + `#include`, đường ống pipe có gói dữ liệu chạy qua |
-| **Linh** | Dev Linux & git (`dev-linux`), cảm hứng Linus Torvalds | Dáng chim cánh cụt: bụng trắng, mỏ và chân cam, cây git có nhánh rẽ ra rồi merge, commit sáng lần lượt |
-| **Knut** | Dev thuật toán (`dev-algo`), cảm hứng Donald Knuth | Thân tím, kính tròn gọng vàng, sách công thức tự lật trang, ký hiệu Σ π O(n) bay quanh |
 | **Bọ** | Debug lỗi (`debugger`) | Bọ rùa đỏ chấm đen, vỏ tách đôi lộ cánh khi làm việc, râu, kính lúp, bắt dần những con bọ lỗi bò quanh yên |
 | **Tra** | Tra cứu hình ảnh (`researcher`) | Thân xanh ngọc, mắt ống nhòm, chảo vệ tinh quét phát sóng, thẻ ảnh tham khảo bay vòng |
 
@@ -107,7 +106,7 @@ Ví dụ:
 - Giới hạn chi phí mỗi lượt: `max_budget_usd`
 - `permission_mode="acceptEdits"` + `Bash` trong `allowed_tools` cho phép agent tự chạy lệnh
   không cần hỏi. Muốn được hỏi trước mỗi lệnh thì bỏ `"Bash"` khỏi `allowed_tools`.
-- Effort: `CREATIVE_EFFORT` (mặc định `medium`) cho cả team; `CODER_EFFORT` (mặc định `max`) cho Bảo, Rich, Linh, Knut, Bọ.
+- Effort: `CREATIVE_EFFORT` (mặc định `medium`) cho cả team; `CODER_EFFORT` (mặc định `max`) cho Khoa, Mi, Nam, Bọ.
   Gói Pro có giới hạn lượt dùng: nếu hay bị hết lượt, đặt `CODER_EFFORT=high` trong `/etc/creative-agent.env`
 - Thêm nhân viên mới: thêm vào `AGENTS` và `PERSONAS` (agent.py), thêm vào `TEAM` trong `static/app.js` (tên, màu; vị trí con bò tự xếp),
   thêm màu thân trong `LOOK` và phần phụ kiện trong hàm `makeClaw`.

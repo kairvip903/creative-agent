@@ -14,10 +14,9 @@ const TEAM = {
   manager: { name: "An", role: "Trưởng nhóm", color: "#d97757", cow: [0, -6.5], rot: 0, cowScale: 1.25 },
   // dev bên trái (xa → gần giữa), sáng tạo bên phải (gần giữa → xa)
   debugger: { name: "Bọ", role: "Debug lỗi", color: "#e63946" },
-  "dev-algo": { name: "Knut", role: "Dev thuật toán", color: "#b07cff" },
-  "dev-linux": { name: "Linh", role: "Dev Linux & git", color: "#ffcc33" },
-  "dev-unix": { name: "Rich", role: "Dev script C/Unix", color: "#5b8def" },
-  coder: { name: "Bảo", role: "Lập trình viên", color: "#3ddc84" },
+  "web-dev": { name: "Nam", role: "Dev web", color: "#38bdf8" },
+  "luau-gui": { name: "Mi", role: "Dev Luau GUI", color: "#ff9f43" },
+  "luau-logic": { name: "Khoa", role: "Dev Luau logic", color: "#4c8dff" },
   "video-editor": { name: "Vy", role: "Editor video", color: "#ff5d8f" },
   "image-maker": { name: "Hoa", role: "Designer", color: "#f4c542" },
   "idea-davinci": { name: "Leo", role: "Ý tưởng video & logo", color: "#c8a165" },
@@ -372,14 +371,13 @@ const ladybugTex = () => canvasTex(256, 192, (g) => { // bọ rùa đỏ chấm 
 });
 const LOOK = {
   manager: { body: "#d97757" },
-  coder: { body: "#2a3140", eye: "#3dff8a" },
+  "luau-logic": { body: "#16213e", eye: "#5cc8ff", jaw: "#4c8dff" },
+  "luau-gui": { body: "#ff9f43", limb: "#e07b1a", jaw: "#fff3e0" },
+  "web-dev": { body: "#0f172a", eye: "#38bdf8" },
   "video-editor": { body: "#e0457b" },
   "image-maker": { body: () => starryMat(), limb: "#1d3b78", jaw: "#f4c542" },
   "idea-davinci": { body: () => new THREE.MeshStandardMaterial({ map: parchmentTex(), roughness: 1 }), limb: "#8a6a43", jaw: "#6b4f2e" },
   "idea-picasso": { body: () => new THREE.MeshStandardMaterial({ map: cubistTex(), roughness: 0.9, flatShading: true }), limb: "#24315e", jaw: "#e9a23b" },
-  "dev-unix": { body: "#1f2a4d", eye: "#ffb000", jaw: "#ffb000" },
-  "dev-linux": { body: "#1b1b1f", leg: "#f2a43a", jaw: "#f2a43a" },
-  "dev-algo": { body: "#4a3470", jaw: "#d9b8ff" },
   debugger: { body: () => new THREE.MeshStandardMaterial({ map: ladybugTex(), roughness: 0.5 }), limb: "#151515", jaw: "#151515" },
   researcher: { body: "#1f7a72", jaw: "#9ff0e6" },
 };
@@ -442,12 +440,6 @@ function makeClaw(key, cfg, parent) {
       if (s > 0) e.rotation.z = 0.35;
       return e;
     }
-    if (key === "dev-linux") { // mắt chim cánh cụt: tròng trắng + con ngươi
-      const g = new THREE.Group(); g.position.set(0.15 * s, 0.53, 0.284); body.add(g);
-      const w = new THREE.Mesh(new THREE.CircleGeometry(0.085, 18), new THREE.MeshBasicMaterial({ color: "#fff" })); g.add(w);
-      box(0.05, 0.09, 0.01, eyeBlack, 0.015 * s, 0, 0.006, g);
-      return g;
-    }
     return box(0.09, 0.17, 0.02, eyeMat, 0.17 * s, 0.52, 0.285, body);
   });
 
@@ -456,8 +448,8 @@ function makeClaw(key, cfg, parent) {
     const pivot = new THREE.Group(); pivot.position.set(0.45 * s, 0.42, 0); body.add(pivot);
     box(0.2, 0.12, 0.12, limbMat, 0.1 * s, 0, 0, pivot);
     const claw = new THREE.Group(); claw.position.set(0.22 * s, 0, 0); pivot.add(claw);
-    if (key === "coder") { // càng hình < >
-      const cm = new THREE.MeshBasicMaterial({ color: "#3dff8a" });
+    if (key === "web-dev") { // càng hình < > như thẻ HTML
+      const cm = new THREE.MeshBasicMaterial({ color: "#38bdf8" });
       for (const d of [1, -1]) {
         const b = box(0.16, 0.045, 0.08, cm, 0.06 * s, 0.045 * d, 0, claw);
         b.rotation.z = -0.75 * d * s;
@@ -489,45 +481,6 @@ function makeClaw(key, cfg, parent) {
     box(0.08, 0.2, 0.02, "#b5232f", 0, 0.28, 0.29, body);
     screenMat = makeLaptop(root, cfg.color);
     x.extras = (t, st) => { crown.rotation.y = st === "working" ? t * 1.5 : Math.sin(t * 0.6) * 0.2; };
-  }
-
-  if (key === "coder") {
-    const term = canvasTex(256, 96, (g) => { g.fillStyle = "#06120a"; g.fillRect(0, 0, 256, 96); });
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.21), new THREE.MeshBasicMaterial({ map: term }));
-    panel.position.set(0, 0.27, 0.282); body.add(panel);
-    const antennas = [-1, 1].map((s) => {
-      box(0.03, 0.22, 0.03, "#555c6e", 0.2 * s, 0.82, 0, body);
-      return box(0.07, 0.07, 0.07, new THREE.MeshBasicMaterial({ color: "#3dff8a" }), 0.2 * s, 0.95, 0, body);
-    });
-    const glyphs = ["</>", "{ }", "01", "=>"].map((g) => { const sp = textSprite(g, "#3dff8a"); root.add(sp); return sp; });
-    const TOK = ["const", "fn", "if", "=>", "return", "await", "import", "class", "let", "for", "()", "{}", "[]", "==="];
-    const lines = ["$ claude --agent", "> ready_"];
-    let acc = 0;
-    screenMat = makeLaptop(root, cfg.color);
-    x.extras = (t, st, dt) => {
-      const working = st === "working";
-      acc += dt;
-      if (acc > (working ? 0.12 : 1.2)) {
-        acc = 0;
-        if (working) {
-          let l = "  ".repeat((rnd() * 3) | 0);
-          for (let i = 0; i < 3 + rnd() * 3; i++) l += TOK[(rnd() * TOK.length) | 0] + " ";
-          lines.push(l); if (lines.length > 30) lines.shift();
-        }
-        const g = term.userData.ctx;
-        g.fillStyle = "#06120a"; g.fillRect(0, 0, 256, 96);
-        g.font = "15px monospace"; g.fillStyle = "#3dff8a";
-        lines.slice(-4).forEach((l, i) => g.fillText(l, 6, 20 + i * 22));
-        if (Math.floor(t * 2) % 2) g.fillRect(6 + g.measureText(lines.at(-1)).width + 2, 70, 9, 16);
-        term.needsUpdate = true;
-      }
-      antennas.forEach((a, i) => a.material.color.setHex(working && Math.sin(t * 10 + i * 3) > 0 ? 0xffffff : 0x3dff8a));
-      glyphs.forEach((sp, i) => {
-        const a = t * 1.3 + (i / glyphs.length) * Math.PI * 2;
-        sp.position.set(Math.cos(a) * 0.75, 0.75 + Math.sin(t * 2 + i) * 0.12, Math.sin(a) * 0.45);
-        sp.material.opacity += ((working ? 1 : 0) - sp.material.opacity) * Math.min(1, dt * 4);
-      });
-    };
   }
 
   if (key === "video-editor") {
@@ -714,75 +667,116 @@ function makeClaw(key, cfg, parent) {
     };
   }
 
-  if (key === "dev-unix") {
-    // bảng tên phía trước: chữ C to + #include
-    const plate = canvasTex(256, 112, (g) => {
-      g.fillStyle = "#0b1020"; g.fillRect(0, 0, 256, 112);
-      g.fillStyle = "#ffb000"; g.font = "bold 92px monospace"; g.fillText("C", 12, 88);
-      g.font = "14px monospace"; ["#include", "<stdio.h>", "int main()", "{ ... | }"].forEach((l, i) => g.fillText(l, 92, 24 + i * 24));
-    });
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.26), new THREE.MeshBasicMaterial({ map: plate }));
-    pl.position.set(0, 0.25, 0.282); body.add(pl);
-    // đường ống (pipe) nối 3 tiến trình, gói dữ liệu chạy qua khi làm việc
-    const pipe = new THREE.Group(); pipe.position.set(0, 1.12, -0.05); root.add(pipe);
-    const amber = new THREE.MeshBasicMaterial({ color: "#ffb000" });
-    [-0.5, 0, 0.5].forEach((px) => box(0.16, 0.12, 0.12, "#2c3a66", px, 0, 0, pipe));
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 8), new THREE.MeshBasicMaterial({ color: "#7a5a10" }));
-    tube.rotation.z = Math.PI / 2; pipe.add(tube);
-    const packets = Array.from({ length: 4 }, () => box(0.05, 0.05, 0.05, amber, 0, 0, 0, pipe));
-    const orb = orbiters(root, ["C", "|", "&&", "*p", ">>"], "#ffb000");
+  // mặt trước có màn hình nhỏ (canvas) — dùng cho các dev
+  const frontPanel = (w, h, cw = 256, ch = 112) => {
+    const tex = canvasTex(cw, ch, () => {});
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.set(0, 0.25, 0.282); body.add(m);
+    return { tex, g: tex.userData.ctx };
+  };
+  const rrect = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); };
+
+  if (key === "luau-logic") {
+    // bảng sơ đồ server ⇄ client trên bụng
+    const fp = frontPanel(0.62, 0.26);
+    const drawFlow = (t, working) => {
+      const g = fp.g; g.fillStyle = "#0b1226"; g.fillRect(0, 0, 256, 112);
+      g.strokeStyle = "#5cc8ff"; g.lineWidth = 3; g.font = "bold 15px monospace"; g.fillStyle = "#5cc8ff";
+      g.strokeRect(10, 30, 80, 50); g.fillText("Server", 18, 60);
+      g.strokeRect(166, 30, 80, 50); g.fillText("Client", 176, 60);
+      g.beginPath(); g.moveTo(92, 48); g.lineTo(164, 48); g.moveTo(164, 64); g.lineTo(92, 64); g.stroke();
+      if (working) { const k = (t * 1.2) % 1; g.fillStyle = "#ffffff"; g.beginPath(); g.arc(92 + 72 * k, 48, 5, 0, 7); g.arc(164 - 72 * k, 64, 5, 0, 7); g.fill(); }
+      g.font = "11px monospace"; g.fillStyle = "#7f9cc9"; g.fillText("--!strict  RemoteEvent", 46, 102);
+      fp.tex.needsUpdate = true;
+    };
+    drawFlow(0, false);
+    // bánh răng logic trên đầu
+    const steel = mat("#9fb3d1", { metalness: 0.7, roughness: 0.35 });
+    const cog = gear(0.14, 9, steel); cog.position.set(0, 0.92, 0); body.add(cog);
+    // tủ server nhỏ bên trái, đèn nhấp nháy + gói tin bay qua lại (RemoteEvent)
+    const rack = new THREE.Group(); rack.position.set(-0.95, 0, -0.05); root.add(rack);
+    box(0.32, 0.62, 0.3, "#1b2338", 0, 0.31, 0, rack);
+    const leds = [0.15, 0.3, 0.45].map((y, i) => box(0.2, 0.05, 0.01, new THREE.MeshBasicMaterial({ color: "#3dff8a" }), 0, y, 0.155, rack));
+    const packet = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: "#5cc8ff" })); root.add(packet);
+    const orb = orbiters(root, ["local", "end", ":Connect", "task.wait"], "#5cc8ff");
     screenMat = makeLaptop(root, cfg.color);
+    let acc = 0;
     x.extras = (t, st, dt) => {
       const working = st === "working";
-      packets.forEach((p, i) => { p.visible = working; p.position.x = -0.5 + (((t * 0.6 + i / 4) % 1) * 1.0); });
+      cog.rotation.z += dt * (working ? 3 : 0.4);
+      leds.forEach((l, i) => l.material.color.setHex(working && Math.sin(t * 12 + i * 2) > 0 ? 0xffffff : 0x3dff8a));
+      packet.visible = working;
+      if (working) { const k = (Math.sin(t * 2.4) + 1) / 2; packet.position.set(-0.95 + k * 0.95, 0.75 + Math.sin(k * Math.PI) * 0.35, 0); }
+      acc += dt; if (acc > 0.08) { acc = 0; drawFlow(t, working); }
       orb(t, working, dt);
     };
   }
 
-  if (key === "dev-linux") {
-    // bụng trắng + mỏ cam kiểu chim cánh cụt
-    const belly = new THREE.Mesh(new THREE.CircleGeometry(0.25, 24), mat("#f4f4f0"));
-    belly.scale.set(1.2, 0.72, 1); belly.position.set(0, 0.28, 0.282); body.add(belly);
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 8), mat("#f2a43a"));
-    beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.43, 0.35); body.add(beak);
-    // cây git: nhánh chính + nhánh phụ rẽ ra rồi merge lại
-    const tree = new THREE.Group(); tree.position.set(-0.95, 0.75, -0.1); root.add(tree);
-    const lineMat = new THREE.MeshBasicMaterial({ color: "#888" });
-    box(0.02, 0.7, 0.02, lineMat, 0, 0.35, 0, tree);
-    box(0.02, 0.32, 0.02, lineMat, 0.2, 0.35, 0, tree);
-    for (const [y0, dir] of [[0.12, 1], [0.58, -1]]) { const d = box(0.02, 0.17, 0.02, lineMat, 0.1, y0 + 0.06, 0, tree); d.rotation.z = -0.95 * dir; }
-    const nodes = [[0, 0], [0, 0.17], [0.2, 0.25], [0, 0.35], [0.2, 0.45], [0, 0.52], [0, 0.7]].map(([nx, ny], i) => {
-      const n = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: nx ? "#ff7b54" : "#ffcc33" }));
-      n.position.set(nx, ny, 0); n.userData.base = n.material.color.clone(); tree.add(n); return n;
+  if (key === "luau-gui") {
+    // bản mẫu giao diện game trên bụng: thanh máu tự đầy, nút bấm sáng lần lượt
+    const fp = frontPanel(0.62, 0.3, 256, 124);
+    const drawUI = (t, working) => {
+      const g = fp.g; g.fillStyle = "#2b2140"; g.fillRect(0, 0, 256, 124);
+      g.fillStyle = "#3b2d59"; rrect(g, 8, 8, 240, 108, 14);
+      g.fillStyle = "#ffffff"; g.font = "bold 14px sans-serif"; g.fillText("SHOP", 20, 30);
+      const hp = working ? (t * 0.4) % 1 : 0.7;
+      g.fillStyle = "#1a1328"; rrect(g, 120, 18, 116, 14, 7); g.fillStyle = "#3ddc84"; rrect(g, 120, 18, Math.max(14, 116 * hp), 14, 7);
+      const lit = working ? Math.floor(t * 3) % 3 : -1;
+      [0, 1, 2].forEach((i) => { g.fillStyle = i === lit ? "#ffd166" : "#ff9f43"; rrect(g, 20 + i * 76, 52, 64, 50, 10); g.fillStyle = "#2b2140"; g.fillText(["⚔", "🛡", "💎"][i], 42 + i * 76, 84); });
+      fp.tex.needsUpdate = true;
+    };
+    drawUI(0, false);
+    // các khung UI nổi bay quanh (menu, thanh máu, kho đồ)
+    const panels = [["#4c8dff", "MENU"], ["#3ddc84", "HP"], ["#ff5d8f", "BAG"]].map(([c, label]) => {
+      const tex = canvasTex(96, 64, (g) => {
+        g.fillStyle = "#ffffffee"; rrect(g, 2, 2, 92, 60, 10);
+        g.fillStyle = c; rrect(g, 8, 8, 80, 14, 6); g.fillStyle = "#333"; g.font = "bold 11px sans-serif"; g.fillText(label, 12, 19);
+        g.fillStyle = c + "99"; for (let i = 0; i < 3; i++) rrect(g, 8 + i * 27, 30, 22, 24, 5);
+      });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
+      root.add(m); return m;
     });
-    const orb = orbiters(root, ["$_", "git", "sudo", "#!", "|>"], "#ffcc33");
-    screenMat = makeLaptop(root, cfg.color);
+    // bút cảm ứng ở càng phải
+    const pen = new THREE.Group(); pen.position.set(0.22, 0.02, 0.05); pen.rotation.z = 0.8; arms[1].userData.claw.add(pen);
+    const body2 = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8), mat("#f4f4f4")); body2.position.y = 0.14; pen.add(body2);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.06, 8), mat("#ff9f43")); tip.position.y = 0.35; pen.add(tip);
+    let acc = 0;
     x.extras = (t, st, dt) => {
       const working = st === "working";
-      tree.rotation.y = Math.sin(t * 0.7) * 0.6;
-      const lit = Math.floor(t * 4) % nodes.length;
-      nodes.forEach((n, i) => { const on = working && i === lit; n.material.color.copy(on ? new THREE.Color("#ffffff") : n.userData.base); n.scale.setScalar(on ? 1.6 : 1); });
-      orb(t, working, dt);
+      panels.forEach((m, i) => {
+        const a = t * (working ? 0.9 : 0.3) + (i / panels.length) * Math.PI * 2, r = working ? 0.95 : 0.85;
+        m.position.set(Math.cos(a) * r, 0.85 + Math.sin(t * 1.4 + i) * 0.1, Math.sin(a) * r * 0.6);
+        m.rotation.y = Math.atan2(m.position.x, m.position.z);
+        m.scale.setScalar(working ? 1 + Math.sin(t * 4 + i) * 0.06 : 0.9);
+      });
+      acc += dt; if (acc > 0.1) { acc = 0; drawUI(t, working); }
     };
   }
 
-  if (key === "dev-algo") {
-    // kính tròn gọng vàng
-    const goldM = mat("#e0c068", { metalness: 0.8, roughness: 0.25 });
-    [-1, 1].forEach((s) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 8, 24), goldM); r.position.set(0.17 * s, 0.52, 0.31); body.add(r); });
-    box(0.14, 0.02, 0.02, goldM, 0, 0.54, 0.31, body);
-    // sách mở có công thức, lật trang khi làm việc
-    const bk = openBook(root, "#7a1f2b");
-    const g = bk.ctx; g.fillStyle = "#fbf8ef"; g.fillRect(0, 0, 256, 160); g.fillStyle = "#222"; g.font = "15px serif";
-    ["Σ k = n(n+1)/2", "T(n) = 2T(n/2)+n", "⇒ O(n log n)", "∀x ∃y : x < y"].forEach((l, i) => g.fillText(l, 8 + (i % 2) * 124, 40 + Math.floor(i / 2) * 60));
-    g.fillRect(127, 0, 2, 160); bk.tex.needsUpdate = true;
-    const flip = new THREE.Group(); flip.position.y = 0.004; bk.book.add(flip);
-    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.34), new THREE.MeshStandardMaterial({ color: "#f3efe2", side: THREE.DoubleSide }));
-    leaf.rotation.x = -Math.PI / 2; leaf.position.x = 0.135; flip.add(leaf);
-    const orb = orbiters(root, ["Σ", "π", "O(n)", "∀", "∫"], "#d9b8ff");
+  if (key === "web-dev") {
+    // cửa sổ trình duyệt trên bụng, trang web "tải" dần khi làm việc
+    const fp = frontPanel(0.62, 0.3, 256, 124);
+    const drawPage = (p) => {
+      const g = fp.g; g.fillStyle = "#e2e8f0"; g.fillRect(0, 0, 256, 124);
+      g.fillStyle = "#cbd5e1"; g.fillRect(0, 0, 256, 22);
+      ["#ff5f57", "#febc2e", "#28c840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(12 + i * 14, 11, 4.5, 0, 7); g.fill(); });
+      g.fillStyle = "#ffffff"; rrect(g, 56, 5, 190, 12, 6);
+      const blocks = [["#38bdf8", 10, 30, 236, 26], ["#94a3b8", 10, 64, 110, 8], ["#94a3b8", 10, 78, 90, 8], ["#0f172a", 136, 64, 110, 50], ["#38bdf8", 10, 96, 60, 18]];
+      blocks.forEach(([c, bx, by, bw, bh], i) => { if (p * blocks.length > i) { g.fillStyle = c; rrect(g, bx, by, bw, bh, 4); } });
+      fp.tex.needsUpdate = true;
+    };
+    drawPage(1);
+    // quả địa cầu khung dây trên đầu (World Wide Web)
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshBasicMaterial({ color: "#38bdf8", wireframe: true }));
+    globe.position.set(0, 0.95, 0); body.add(globe);
+    const orb = orbiters(root, ["<div>", "{ }", "css", "fetch()"], "#38bdf8");
+    screenMat = makeLaptop(root, cfg.color);
+    let prog = 1, acc = 0;
     x.extras = (t, st, dt) => {
       const working = st === "working";
-      flip.rotation.z = working ? ((t * 0.8) % 1) * Math.PI : 0;
+      globe.rotation.y += dt * (working ? 2.5 : 0.5);
+      acc += dt;
+      if (working && acc > 0.15) { acc = 0; prog += 0.06; if (prog > 1.4) prog = 0; drawPage(Math.min(prog, 1)); }
       orb(t, working, dt);
     };
   }
