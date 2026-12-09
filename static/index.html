@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Đồng cỏ làm việc — Creative Agent</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script type="importmap">
+    { "imports": {
+        "three": "/static/vendor/three.module.js",
+        "three/addons/OrbitControls.js": "/static/vendor/OrbitControls.js",
+        "three/addons/CSS2DRenderer.js": "/static/vendor/CSS2DRenderer.js"
+    } }
+  </script>
+</head>
+<body>
+  <div id="stage">
+    <div id="topbar">
+      <div class="brand">🐄 Đồng cỏ làm việc <span id="mode"></span></div>
+      <div id="team"></div>
+    </div>
+    <div id="hint">Kéo chuột để xoay · Cuộn để zoom · Bấm vào nhân viên để xem nhật ký</div>
+  </div>
+
+  <aside id="panel">
+    <div class="tabs">
+      <button data-tab="chat" class="active">💬 Trò chuyện</button>
+      <button data-tab="files">📦 Sản phẩm <span id="file-count"></span></button>
+    </div>
+    <div id="filter" hidden>Đang xem: <b id="filter-name"></b> <button id="filter-clear">✕ tất cả</button></div>
+    <div id="chat" class="tab-body"></div>
+    <div id="files" class="tab-body" hidden></div>
+    <form id="composer">
+      <textarea id="input" rows="2" placeholder="Giao việc cho team… (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+      <button id="send" type="submit">Gửi</button>
+    </form>
+    <div id="suggest">
+      <button>Lên 3 ý tưởng video TikTok 30s về quán cà phê</button>
+      <button>Tạo thumbnail YouTube "Học Python trong 10 phút"</button>
+      <button>Viết script Python đổi tên hàng loạt ảnh theo ngày</button>
+    </div>
+  </aside>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
