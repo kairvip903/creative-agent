@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 
 MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
 EFFORT = os.environ.get("CREATIVE_EFFORT", "medium")  # low | medium | high | xhigh | max
+CODER_EFFORT = os.environ.get("CODER_EFFORT", "max")  # Bảo (coder) nghĩ kỹ nhất khi viết code
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
 IDEAS_FILE = WORKSPACE / "ideas.md"
@@ -61,6 +62,7 @@ AGENTS = {
             "chạy thử bằng Bash trước khi báo xong, và báo rõ file nào đã tạo/sửa."
         ),
         tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
+        effort=CODER_EFFORT,
     ),
     "video-editor": AgentDefinition(
         description=(
