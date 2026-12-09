@@ -798,7 +798,7 @@ function handle(m) {
     case "files": renderFiles(m.files); break;
     case "done":
       Object.keys(workers).forEach((k) => { setState(k, "idle"); workers[k].jump = 0.5; });
-      addLog({ kind: "sys", text: m.ok ? `✅ Hoàn thành${m.cost ? ` · $${m.cost.toFixed(3)}` : ""}` : `⚠️ Dừng: ${m.detail}` });
+      addLog({ kind: m.ok ? "sys" : "err", text: m.ok ? `✅ Hoàn thành${m.cost ? ` · $${m.cost.toFixed(3)}` : ""}` : `⚠️ Có lỗi, việc chưa xong (${m.detail})` });
       setBusy(false);
       break;
     case "error":

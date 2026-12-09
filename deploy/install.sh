@@ -3,6 +3,8 @@
 #   sudo bash deploy/install.sh                 → truy cập bằng http://IP-VPS:8000
 #   sudo bash deploy/install.sh ten-mien.com    → có HTTPS tự động qua Caddy
 set -euo pipefail
+# Đăng nhập Claude lại: sudo bash deploy/install.sh --relogin ten-mien
+RELOGIN=0; if [ "${1:-}" = "--relogin" ]; then RELOGIN=1; shift; fi
 DOMAIN="${1:-}"
 APP=/opt/creative-agent
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +38,7 @@ if [ ! -f "$ENV" ]; then
   printf 'OFFICE_TOKEN=%s\nPORT=8000\n' "$TOKEN" > "$ENV"
 fi
 # Đăng nhập Claude: API key (trả theo lượt dùng) HOẶC tài khoản Claude Pro/Max có sẵn
+if [ "$RELOGIN" = 1 ]; then sed -i '/^ANTHROPIC_API_KEY=/d; /^CLAUDE_CODE_OAUTH_TOKEN=/d' "$ENV"; fi
 has_auth() { grep -qE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=sk-ant-' "$ENV"; }
 while ! has_auth; do
   echo
@@ -47,14 +50,32 @@ while ! has_auth; do
   if [ "$CHOICE" = "1" ]; then
     CLAUDE_BIN=$(ls "$APP"/.venv/lib/python3*/site-packages/claude_agent_sdk/_bundled/claude | head -1)
     echo
-    echo "→ Sắp hiện một đường link. Mở link đó trên điện thoại, đăng nhập tài khoản Claude Pro,"
-    echo "  bấm Authorize, copy mã hiện ra rồi dán lại vào đây."
-    echo "→ Cuối cùng nó in ra một token dài bắt đầu bằng sk-ant-oat... → copy token đó."
+    echo "→ Sắp hiện một đường link claude.ai/oauth/... : copy HẾT link (kể cả phần xuống dòng),"
+    echo "  mở bằng Safari, đăng nhập tài khoản Claude Pro, bấm Authorize."
+    echo "→ Trang web hiện một mã → copy mã → dán vào dòng 'Paste code here' → bấm Nhập."
+    echo "→ Token sẽ được tự động lưu, bạn KHÔNG cần copy token."
     echo
-    sudo -u agent -H "$CLAUDE_BIN" setup-token </dev/tty || true
-    echo
-    read -rsp "Dán token sk-ant-oat... vừa nhận (sẽ không hiện): " KEY </dev/tty; echo
-    KEY=$(echo "$KEY" | tr -d '[:space:]')
+    LOG=/root/.creative-agent-setup.log
+    script -q -e -c "sudo -u agent -H '$CLAUDE_BIN' setup-token" "$LOG" </dev/tty || true
+    # Lấy token từ log (bỏ mã màu; nối các dòng bị xuống dòng chỉ gồm ký tự token)
+    KEY=$(sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\r//g' "$LOG" | awk '
+tok == "" && match($0, /sk-ant-oat[A-Za-z0-9_-]+/) {
+  tok = substr($0, RSTART, RLENGTH); rest = substr($0, RSTART + RLENGTH)
+  cont = (rest ~ /^[ \t]*$/); next
+}
+tok != "" && cont {
+  line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line)
+  if (line ~ /^[A-Za-z0-9_-]+$/) tok = tok line; else cont = 0
+}
+END { print tok }
+')
+    : > "$LOG"   # làm rỗng log, không để token nằm lại trong file
+    if [ -n "$KEY" ]; then
+      echo "    ✔ Đã tự lấy được token (${#KEY} ký tự)"
+    else
+      read -rsp "Không tự lấy được token. Dán token sk-ant-oat... (sẽ không hiện): " KEY </dev/tty; echo
+      KEY=$(echo "$KEY" | tr -d '[:space:]')
+    fi
     echo "CLAUDE_CODE_OAUTH_TOKEN=$KEY" >> "$ENV"
   else
     read -rsp "Dán ANTHROPIC_API_KEY (bắt đầu bằng sk-ant-, sẽ không hiện): " KEY </dev/tty; echo
