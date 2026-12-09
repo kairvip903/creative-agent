@@ -1,4 +1,4 @@
-"""Văn phòng 3D cho Creative Agent.
+"""Đồng cỏ 3D cho Creative Agent.
 
 Chạy:   python server.py          (dùng Claude thật — cần đăng nhập / API key)
         python server.py --demo   (chạy thử giao diện, không gọi Claude)
@@ -8,13 +8,15 @@ Rồi mở http://localhost:8000
 
 import asyncio
 import os
+import re
 import secrets
 import socket
 import sys
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, File, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from claude_agent_sdk import (
@@ -27,9 +29,12 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from agent import AGENTS, OPTIONS, WORKSPACE
+from agent import AGENTS, PERSONAS, WORKSPACE, build_options, enhance_image_file
 
 ROOT = Path(__file__).parent
+UPLOADS = WORKSPACE / "uploads"
+UPLOADS.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD = 50 * 1024 * 1024  # 50 MB
 DEMO = "--demo" in sys.argv
 LAN = "--lan" in sys.argv
 CLOUD = "PORT" in os.environ  # các dịch vụ cloud (Render, Railway...) tự đặt biến PORT
@@ -41,7 +46,8 @@ app = FastAPI()
 
 @app.middleware("http")
 async def require_key(request: Request, call_next):
-    if TOKEN and request.url.path.startswith("/files") and request.query_params.get("key") != TOKEN:
+    p = request.url.path
+    if TOKEN and (p.startswith("/files") or p.startswith("/api")) and request.query_params.get("key") != TOKEN:
         return PlainTextResponse("Sai mã truy cập", status_code=403)
     return await call_next(request)
 
@@ -54,6 +60,7 @@ TOOL_LABELS = {
     "Bash": "⌨️ Chạy lệnh", "Glob": "🔎 Tìm file", "Grep": "🔎 Tìm trong code",
     "WebSearch": "🌐 Tra web", "WebFetch": "🌐 Đọc web",
     "mcp__notebook__save_idea": "💡 Lưu ý tưởng", "mcp__notebook__list_ideas": "📒 Xem sổ ý tưởng",
+    "mcp__notebook__enhance_image": "✨ Nâng cấp ảnh",
 }
 
 
@@ -68,15 +75,55 @@ def list_files() -> list[dict]:
     return [{"path": p.relative_to(WORKSPACE).as_posix(), "size": p.stat().st_size} for p in files[:40]]
 
 
-async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str) -> None:
+@app.get("/api/files")
+async def api_files():
+    return {"files": list_files()}
+
+
+def safe_name(name: str) -> str:
+    stem, dot, ext = Path(name or "file").name.rpartition(".")
+    if not dot:
+        stem, ext = ext, ""
+    stem = re.sub(r"[^\w\-]+", "-", stem, flags=re.UNICODE).strip("-")[:60] or "file"
+    ext = re.sub(r"[^\w]", "", ext)[:10]
+    return f"{stem}-{int(time.time())}" + (f".{ext}" if ext else "")
+
+
+@app.post("/api/upload")
+async def api_upload(file: UploadFile = File(...)):
+    dest = UPLOADS / safe_name(file.filename)
+    size = 0
+    with dest.open("wb") as f:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                f.close()
+                dest.unlink(missing_ok=True)
+                return JSONResponse({"error": "File quá lớn (tối đa 50MB)"}, status_code=413)
+            f.write(chunk)
+    return {"path": dest.relative_to(WORKSPACE).as_posix(), "size": size}
+
+
+@app.post("/api/enhance")
+async def api_enhance(request: Request):
+    data = await request.json()
+    try:
+        out = await asyncio.to_thread(enhance_image_file, data.get("path", ""), int(data.get("scale") or 2))
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"path": out, "files": list_files()}
+
+
+async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str, me: str = "manager") -> None:
+    """me='manager' → cả team; me='<agent>' → chỉ con đó trả lời trực tiếp."""
     send = ws.send_json
     owner: dict[str, str] = {}  # id của lệnh giao việc (Agent tool) -> tên nhân viên
 
-    await send({"type": "status", "agent": "manager", "state": "thinking"})
+    await send({"type": "status", "agent": me, "state": "thinking"})
     await client.query(prompt)
     async for msg in client.receive_response():
         if isinstance(msg, AssistantMessage):
-            who = owner.get(msg.parent_tool_use_id or "", "manager")
+            who = owner.get(msg.parent_tool_use_id or "", me)
             for b in msg.content:
                 if isinstance(b, TextBlock) and b.text.strip():
                     await send({"type": "say", "agent": who, "text": b.text})
@@ -95,59 +142,106 @@ async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str) -> Non
             for b in msg.content:
                 if isinstance(b, ToolResultBlock) and b.tool_use_id in owner:
                     agent = owner[b.tool_use_id]
-                    await send({"type": "handoff", "from": agent, "to": "manager", "task": "Báo cáo kết quả"})
+                    await send({"type": "handoff", "from": agent, "to": me, "task": "Báo cáo kết quả"})
                     await send({"type": "status", "agent": agent, "state": "idle"})
-                    await send({"type": "status", "agent": "manager", "state": "thinking"})
+                    await send({"type": "status", "agent": me, "state": "thinking"})
         elif isinstance(msg, ResultMessage):
+            await send({"type": "status", "agent": me, "state": "idle"})
             await send({"type": "done", "ok": not msg.is_error, "cost": msg.total_cost_usd,
                         "turns": msg.num_turns, "detail": msg.subtype})
     await send({"type": "files", "files": list_files()})
 
 
-async def run_demo(ws: WebSocket, prompt: str) -> None:
+DEMO_KEYWORDS = {
+    "idea-davinci": ["logo", "ý tưởng", "concept", "video"],
+    "idea-picasso": ["logo", "ý tưởng", "độc", "lạ"],
+    "video-editor": ["video", "clip", "tiktok", "reel", "dựng"],
+    "image-maker": ["ảnh", "hình", "thumbnail", "poster", "banner", "nâng cấp"],
+    "researcher": ["tham khảo", "tra", "xu hướng", "trend", "đẹp"],
+    "coder": ["web", "app", "lập trình"],
+    "dev-unix": ["script", "cli", "shell"],
+    "dev-linux": ["server", "vps", "git", "tự động"],
+    "dev-algo": ["thuật toán", "tối ưu", "nhanh"],
+    "debugger": ["lỗi", "bug", "debug", "error", "sửa"],
+}
+DEMO_LINES = {
+    "idea-davinci": [("📝 Viết file", "Phác logo theo tỉ lệ vàng: vòng tròn + xoắn ốc, mực nâu trên giấy cũ 📜"),
+                     ("💡 Lưu ý tưởng", "Video: mở bằng cận cảnh bản phác, nét vẽ tự hiện ra rồi thành sản phẩm thật.")],
+    "idea-picasso": [("📝 Viết file", "3 phương án logo lập thể: mặt nhìn nghiêng + nhìn thẳng trong cùng 1 hình 🔷"),
+                     ("💡 Lưu ý tưởng", "Video: cắt dựng ghép mảnh, mỗi cảnh một góc máy bất ngờ.")],
+    "video-editor": [("💡 Lưu ý tưởng", "Hook 3s đầu: cận cảnh ly cà phê rót chậm, chữ to 'Bạn đã thử chưa?'"),
+                     ("⌨️ Chạy lệnh", "ffmpeg -i input.mp4 -vf scale=1080:1920 ... xong bản 9:16!")],
+    "image-maker": [("📝 Viết file", "Đang vẽ thumbnail 1280x720, nền gradient cam-tím, chữ trắng viền đen."),
+                    ("✨ Nâng cấp ảnh", "Đã xuất thumbnail.svg + bản HD vào workspace 🎨")],
+    "researcher": [("🌐 Tra web", "Đang lướt Behance, Dribbble, Reddit r/logodesign tìm xu hướng 2026…"),
+                   ("📝 Viết file", "Báo cáo tham khảo: 6 link nguồn, bảng màu #1B1F3B #F4C542 #FF5D8F.")],
+    "coder": [("📝 Viết file", "Viết app xong, thêm chú thích cho dễ đọc."),
+              ("⌨️ Chạy lệnh", "Chạy thử: 3/3 test pass ✅")],
+    "dev-unix": [("📝 Viết file", "3 script nhỏ: resize | watermark | upload — ghép bằng pipe."),
+                 ("⌨️ Chạy lệnh", "ls *.jpg | ./resize | ./watermark → chạy ngon, exit 0.")],
+    "dev-linux": [("📝 Viết file", "Viết systemd timer chạy backup lúc 3h sáng."),
+                  ("⌨️ Chạy lệnh", "git commit -m 'add nightly backup' — commit nhỏ, rõ ràng 🐧")],
+    "dev-algo": [("📝 Viết file", "Đổi vòng lặp O(n²) sang dùng dict → O(n)."),
+                 ("⌨️ Chạy lệnh", "Test 10⁶ phần tử: 0.3s thay vì 41s 📐")],
+    "debugger": [("⌨️ Chạy lệnh", "Tái hiện lỗi: KeyError 'name' ở dòng 42."),
+                 ("✏️ Sửa file", "Nguyên nhân: API trả về None. Đã sửa + chạy lại: hết lỗi 🐞✅")],
+}
+
+
+def demo_svg() -> None:
+    (WORKSPACE / "demo-thumbnail.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><defs><linearGradient id="g" x1="0" x2="1">'
+        '<stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#7b3dff"/></linearGradient></defs>'
+        '<rect width="1280" height="720" fill="url(#g)"/><text x="640" y="380" font-size="96" font-family="sans-serif" '
+        'font-weight="bold" fill="#fff" stroke="#000" stroke-width="4" text-anchor="middle">DEMO THUMBNAIL</text></svg>',
+        encoding="utf-8")
+
+
+async def run_demo(ws: WebSocket, prompt: str, me: str = "manager") -> None:
     """Kịch bản giả lập để xem giao diện mà không tốn tiền gọi Claude."""
     send, p = ws.send_json, prompt.lower()
     wait = asyncio.sleep
-    picks = [a for a, kws in {
-        "video-editor": ["video", "clip", "tiktok", "reel", "dựng"],
-        "image-maker": ["ảnh", "hình", "thumbnail", "logo", "poster", "banner"],
-        "coder": ["code", "script", "web", "app", "python", "lập trình"],
-    }.items() if any(k in p for k in kws)] or ["video-editor", "image-maker", "coder"]
+
+    if me != "manager":  # nói chuyện trực tiếp với 1 con
+        name = PERSONAS[me][0]
+        await send({"type": "status", "agent": me, "state": "thinking"}); await wait(1.2)
+        await send({"type": "say", "agent": me, "text": f"{name} đây! Sếp gọi riêng mình à? Để mình lo việc này 💪"})
+        for tool, text in DEMO_LINES[me]:
+            await send({"type": "status", "agent": me, "state": "working", "tool": tool}); await wait(1.5)
+            await send({"type": "say", "agent": me, "text": text}); await wait(0.5)
+        if me == "image-maker":
+            demo_svg()
+        await send({"type": "status", "agent": me, "state": "idle"})
+        await send({"type": "done", "ok": True, "cost": 0, "turns": 0, "detail": "demo"})
+        await send({"type": "files", "files": list_files()})
+        return
+
+    picks = [a for a, kws in DEMO_KEYWORDS.items() if any(k in p for k in kws)][:4] \
+        or ["idea-davinci", "idea-picasso", "image-maker"]
 
     await send({"type": "status", "agent": "manager", "state": "thinking"}); await wait(1.5)
-    await send({"type": "say", "agent": "manager", "text": f"Ok sếp! Mình chia việc cho {len(picks)} bạn nhé."})
+    names = ", ".join(PERSONAS[a][0] for a in picks)
+    await send({"type": "say", "agent": "manager", "text": f"Ok sếp! Mình chia việc cho {names} nhé."})
     for a in picks:
         await wait(0.8)
         await send({"type": "handoff", "from": "manager", "to": a, "task": prompt[:80]})
         await send({"type": "status", "agent": a, "state": "working", "tool": "📥 Nhận việc"})
     await send({"type": "status", "agent": "manager", "state": "waiting"})
 
-    lines = {
-        "video-editor": [("💡 Lưu ý tưởng", "Hook 3s đầu: cận cảnh ly cà phê rót chậm, chữ to 'Bạn đã thử chưa?'"),
-                         ("⌨️ Chạy lệnh", "ffmpeg -i input.mp4 -vf scale=1080:1920 ... xong bản 9:16!")],
-        "image-maker": [("📝 Viết file", "Đang vẽ thumbnail 1280x720, nền gradient cam-tím, chữ trắng viền đen."),
-                        ("⌨️ Chạy lệnh", "Đã xuất thumbnail.svg vào workspace 🎨")],
-        "coder": [("📝 Viết file", "Viết script xử lý xong, thêm chú thích cho dễ đọc."),
-                  ("⌨️ Chạy lệnh", "Chạy thử: 3/3 test pass ✅")],
-    }
     for step in range(2):
         for a in picks:
-            tool, text = lines[a][step]
-            await send({"type": "status", "agent": a, "state": "working", "tool": tool}); await wait(1.6)
-            await send({"type": "say", "agent": a, "text": text}); await wait(0.6)
+            tool, text = DEMO_LINES[a][step]
+            await send({"type": "status", "agent": a, "state": "working", "tool": tool}); await wait(1.4)
+            await send({"type": "say", "agent": a, "text": text}); await wait(0.5)
     if "image-maker" in picks:
-        (WORKSPACE / "demo-thumbnail.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><defs><linearGradient id="g" x1="0" x2="1">'
-            '<stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#7b3dff"/></linearGradient></defs>'
-            '<rect width="1280" height="720" fill="url(#g)"/><text x="640" y="380" font-size="96" font-family="sans-serif" '
-            'font-weight="bold" fill="#fff" stroke="#000" stroke-width="4" text-anchor="middle">DEMO THUMBNAIL</text></svg>',
-            encoding="utf-8")
+        demo_svg()
     for a in picks:
         await wait(0.7)
         await send({"type": "handoff", "from": a, "to": "manager", "task": "Báo cáo kết quả"})
         await send({"type": "status", "agent": a, "state": "idle"})
     await send({"type": "status", "agent": "manager", "state": "thinking"}); await wait(1.2)
     await send({"type": "say", "agent": "manager", "text": "Xong hết rồi sếp ơi! File nằm ở mục Sản phẩm bên phải 👉"})
+    await send({"type": "status", "agent": "manager", "state": "idle"})
     await send({"type": "done", "ok": True, "cost": 0, "turns": 0, "detail": "demo"})
     await send({"type": "files", "files": list_files()})
 
@@ -159,21 +253,32 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=4403)  # sai mã → giao diện báo lỗi
         return
     await ws.send_json({"type": "hello", "demo": DEMO, "files": list_files()})
+    clients: dict[str, ClaudeSDKClient] = {}  # mỗi con claw một phiên chat riêng, mở khi cần
     try:
-        if DEMO:
-            while True:
-                data = await ws.receive_json()
-                await run_demo(ws, data.get("text", ""))
-        else:
-            async with ClaudeSDKClient(options=OPTIONS) as client:
-                while True:
-                    data = await ws.receive_json()
-                    try:
-                        await run_claude(ws, client, data.get("text", ""))
-                    except Exception as e:  # báo lỗi lên giao diện, giữ kết nối
-                        await ws.send_json({"type": "error", "text": str(e)})
+        while True:
+            data = await ws.receive_json()
+            text = data.get("text", "")
+            me = data.get("to") if data.get("to") in AGENTS else "manager"
+            if DEMO:
+                await run_demo(ws, text, me)
+                continue
+            try:
+                if me not in clients:
+                    c = ClaudeSDKClient(options=build_options(None if me == "manager" else me))
+                    await c.connect()
+                    clients[me] = c
+                await run_claude(ws, clients[me], text, me)
+            except Exception as e:  # báo lỗi lên giao diện, giữ kết nối
+                await ws.send_json({"type": "status", "agent": me, "state": "idle"})
+                await ws.send_json({"type": "error", "text": str(e)})
     except WebSocketDisconnect:
         pass
+    finally:
+        for c in clients.values():
+            try:
+                await c.disconnect()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

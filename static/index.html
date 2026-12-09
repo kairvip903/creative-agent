@@ -19,7 +19,7 @@
       <div class="brand">🐄 Đồng cỏ làm việc <span id="mode"></span></div>
       <div id="team"></div>
     </div>
-    <div id="hint">Kéo chuột để xoay · Cuộn để zoom · Bấm vào nhân viên để xem nhật ký</div>
+    <div id="hint">Kéo để xoay · Cuộn để zoom · <b>Bấm vào một con claw để nói chuyện riêng với nó</b></div>
   </div>
 
   <aside id="panel">
@@ -27,10 +27,13 @@
       <button data-tab="chat" class="active">💬 Trò chuyện</button>
       <button data-tab="files">📦 Sản phẩm <span id="file-count"></span></button>
     </div>
-    <div id="filter" hidden>Đang xem: <b id="filter-name"></b> <button id="filter-clear">✕ tất cả</button></div>
+    <div id="filter" hidden><span id="filter-name"></span> <button id="filter-clear">✕ về cả team</button></div>
     <div id="chat" class="tab-body"></div>
     <div id="files" class="tab-body" hidden></div>
+    <div id="attachments" hidden></div>
     <form id="composer">
+      <button id="attach" type="button" title="Gửi file (ảnh, video, tài liệu…)">📎</button>
+      <input id="file" type="file" multiple hidden />
       <textarea id="input" rows="2" placeholder="Giao việc cho team… (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
       <button id="send" type="submit">Gửi</button>
     </form>
@@ -38,6 +41,8 @@
       <button>Lên 3 ý tưởng video TikTok 30s về quán cà phê</button>
       <button>Tạo thumbnail YouTube "Học Python trong 10 phút"</button>
       <button>Viết script Python đổi tên hàng loạt ảnh theo ngày</button>
+      <button>Lên 5 ý tưởng logo mới cho quán trà sữa</button>
+      <button>Tra cứu xu hướng thiết kế poster đẹp nhất năm nay</button>
     </div>
   </aside>
 

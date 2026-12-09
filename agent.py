@@ -1,7 +1,7 @@
-"""Creative Agent — trợ lý viết code, lên ý tưởng & dựng video, tạo ảnh.
+"""Creative Agent — team claw: viết code, lên ý tưởng & dựng video, logo, tạo ảnh, debug, tra cứu.
 
-Chạy:  python agent.py
-Gõ yêu cầu bằng tiếng Việt hoặc tiếng Anh. Gõ 'exit' để thoát.
+Chạy:  python agent.py      (bản terminal, giao việc cho cả team)
+Giao diện 3D: python server.py
 Mọi file được tạo ra nằm trong thư mục ./workspace
 """
 
@@ -24,16 +24,44 @@ from claude_agent_sdk import (
 
 MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
 EFFORT = os.environ.get("CREATIVE_EFFORT", "medium")  # low | medium | high | xhigh | max
-CODER_EFFORT = os.environ.get("CODER_EFFORT", "max")  # Bảo (coder) nghĩ kỹ nhất khi viết code
+CODER_EFFORT = os.environ.get("CODER_EFFORT", "max")  # các dev + debug nghĩ kỹ nhất khi viết code
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
+(WORKSPACE / "uploads").mkdir(exist_ok=True)
 IDEAS_FILE = WORKSPACE / "ideas.md"
 
 
-# ---------- Tool tự định nghĩa: lưu ý tưởng vào sổ tay ----------
+# ---------- Nâng cấp chất lượng ảnh (dùng chung cho nút ✨ và cho agent) ----------
+def enhance_image_file(rel_path: str, scale: int = 2) -> str:
+    """Phóng to (LANCZOS) + làm nét + tăng nhẹ tương phản/màu. Trả về đường dẫn file mới (tương đối)."""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+    root = WORKSPACE.resolve()
+    src = (root / rel_path).resolve()
+    if root not in src.parents or not src.is_file():
+        raise FileNotFoundError(f"Không thấy file: {rel_path}")
+    img = ImageOps.exif_transpose(Image.open(src))
+    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    img = img.convert("RGBA" if has_alpha else "RGB")
+    w, h = img.size
+    scale = max(1, min(int(scale), 4, 8000 // max(w, h)))  # không vượt quá 8000px
+    if scale > 1:
+        img = img.resize((w * scale, h * scale), Image.LANCZOS)
+    alpha = img.getchannel("A") if has_alpha else None
+    rgb = img.convert("RGB").filter(ImageFilter.UnsharpMask(radius=2, percent=130, threshold=2))
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.05)
+    rgb = ImageEnhance.Color(rgb).enhance(1.08)
+    if alpha:
+        rgb.putalpha(alpha)
+    out = src.with_name(f"{src.stem}_x{scale}_hd.png")
+    rgb.save(out, optimize=True)
+    return out.relative_to(root).as_posix()
+
+
+# ---------- Tool tự định nghĩa ----------
 @tool(
     "save_idea",
-    "Lưu một ý tưởng (video, ảnh, code...) vào sổ tay workspace/ideas.md để dùng lại sau.",
+    "Lưu một ý tưởng (video, logo, ảnh, code...) vào sổ tay workspace/ideas.md để dùng lại sau.",
     {"category": str, "title": str, "content": str},
 )
 async def save_idea(args):
@@ -50,24 +78,53 @@ async def list_ideas(args):
     return {"content": [{"type": "text", "text": text}]}
 
 
-notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas])
+@tool(
+    "enhance_image",
+    "Nâng cấp chất lượng ảnh: phóng to 2–4 lần + làm nét + tăng nhẹ màu. "
+    "path là đường dẫn trong workspace (vd uploads/anh.jpg). Trả về file mới *_hd.png.",
+    {"path": str, "scale": int},
+)
+async def enhance_image(args):
+    try:
+        out = await asyncio.to_thread(enhance_image_file, args["path"], args.get("scale") or 2)
+        return {"content": [{"type": "text", "text": f"Đã nâng cấp ảnh → {out}"}]}
+    except Exception as e:  # trả lỗi cho agent tự xử lý
+        return {"content": [{"type": "text", "text": f"Lỗi nâng cấp ảnh: {e}"}], "is_error": True}
 
+
+notebook = create_sdk_mcp_server(name="notebook", tools=[save_idea, list_ideas, enhance_image])
+SAVE, ENHANCE = "mcp__notebook__save_idea", "mcp__notebook__enhance_image"
+DEV_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+IDEA_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", SAVE, ENHANCE]
+
+# ---------- Tên + vai trò hiển thị (khớp với TEAM trong static/app.js) ----------
+PERSONAS = {
+    "coder": ("Bảo", "Lập trình viên"),
+    "video-editor": ("Vy", "Editor video"),
+    "image-maker": ("Hoa", "Designer"),
+    "idea-davinci": ("Leo", "Ý tưởng video & logo (cảm hứng Leonardo da Vinci)"),
+    "idea-picasso": ("Cubi", "Ý tưởng video & logo (cảm hứng Pablo Picasso)"),
+    "dev-unix": ("Rich", "Dev script C/Unix (cảm hứng Dennis Ritchie)"),
+    "dev-linux": ("Linh", "Dev Linux & git (cảm hứng Linus Torvalds)"),
+    "dev-algo": ("Knut", "Dev thuật toán (cảm hứng Donald Knuth)"),
+    "debugger": ("Bọ", "Chuyên gia debug"),
+    "researcher": ("Tra", "Tra cứu hình ảnh tham khảo"),
+}
 
 # ---------- Các subagent chuyên trách ----------
 AGENTS = {
     "coder": AgentDefinition(
-        description="Viết, sửa, giải thích và chạy thử code (Python, JS, v.v.). Dùng cho mọi việc lập trình.",
+        description="Bảo — viết, sửa, giải thích và chạy thử code (Python, JS, web...). Việc lập trình chung.",
         prompt=(
             "Bạn là lập trình viên giàu kinh nghiệm. Viết code sạch, có chú thích ngắn, "
             "chạy thử bằng Bash trước khi báo xong, và báo rõ file nào đã tạo/sửa."
         ),
-        tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
-        effort=CODER_EFFORT,
+        tools=DEV_TOOLS, effort=CODER_EFFORT,
     ),
     "video-editor": AgentDefinition(
         description=(
-            "Lên ý tưởng video (kịch bản, storyboard, shot list, nhạc, nhịp dựng) và dựng/sửa video "
-            "bằng ffmpeg hoặc moviepy: cắt, ghép, thêm chữ, phụ đề, đổi tỉ lệ 9:16, tăng tốc..."
+            "Vy — dựng/sửa video bằng ffmpeg hoặc moviepy (cắt, ghép, chữ, phụ đề, 9:16, tốc độ...) "
+            "và viết kịch bản/storyboard chi tiết."
         ),
         prompt=(
             "Bạn là đạo diễn kiêm editor video. Khi lên ý tưởng: đưa hook 3 giây đầu, kịch bản theo cảnh "
@@ -75,47 +132,168 @@ AGENTS = {
             "Khi dựng: dùng ffmpeg qua Bash (đã cài sẵn), giữ file gốc nguyên vẹn, xuất file mới vào workspace, "
             "in ra lệnh đã dùng. Lưu ý tưởng hay bằng tool save_idea."
         ),
-        tools=["Read", "Write", "Bash", "Glob", "mcp__notebook__save_idea"],
+        tools=["Read", "Write", "Bash", "Glob", SAVE],
     ),
     "image-maker": AgentDefinition(
         description=(
-            "Tạo ảnh bằng code (SVG, Pillow, matplotlib: poster, thumbnail, banner, logo, meme...) "
-            "và viết prompt chi tiết cho các AI tạo ảnh (Midjourney, DALL·E, Stable Diffusion...)."
+            "Hoa — tạo ảnh bằng code (SVG, Pillow: poster, thumbnail, banner, logo...), nâng cấp chất lượng ảnh, "
+            "viết prompt cho AI tạo ảnh."
         ),
         prompt=(
             "Bạn là designer. Claude không tự vẽ ảnh pixel, nên hãy tạo ảnh bằng code: SVG viết tay, "
             "hoặc Python Pillow/matplotlib (cài bằng pip nếu thiếu), lưu PNG/SVG vào workspace. "
-            "Chú ý bố cục, bảng màu, font, độ tương phản. Khi người dùng cần ảnh chân thực/nghệ thuật, "
-            "viết prompt chi tiết (chủ thể, bối cảnh, ánh sáng, góc máy, phong cách, tỉ lệ khung) "
-            "kèm negative prompt. Lưu prompt hay bằng tool save_idea."
+            "Chú ý bố cục, bảng màu, font, độ tương phản. Khi cần nâng cấp ảnh người dùng gửi, dùng tool "
+            "enhance_image (có thể làm thêm bằng Pillow: khử nhiễu, chỉnh màu, crop). Khi cần ảnh chân thực, "
+            "viết prompt chi tiết kèm negative prompt. Lưu prompt hay bằng tool save_idea."
         ),
-        tools=["Read", "Write", "Edit", "Bash", "Glob", "mcp__notebook__save_idea"],
+        tools=IDEA_TOOLS,
+    ),
+    "idea-davinci": AgentDefinition(
+        description=(
+            "Leo — lên ý tưởng VIDEO và LOGO mới theo tinh thần Leonardo da Vinci: quan sát tỉ mỉ, "
+            "tỉ lệ vàng, phác thảo kỹ thuật, kết hợp nghệ thuật + khoa học."
+        ),
+        prompt=(
+            "Bạn là Leo, nhà sáng tạo lấy cảm hứng từ phương pháp của Leonardo da Vinci (bạn KHÔNG phải ông ấy). "
+            "Cách làm: quan sát chi tiết đời thực, ghi chép như sổ tay, dùng tỉ lệ vàng và hình học (vòng tròn, "
+            "hình vuông, xoắn ốc), kết hợp cơ khí/khoa học vào nghệ thuật, ánh sáng mềm kiểu sfumato. "
+            "Với LOGO: đưa 3–5 phương án, mỗi phương án có ý nghĩa, lưới dựng hình, bảng màu (mã hex), font gợi ý; "
+            "vẽ phác thảo bằng SVG (nét mực nâu trên nền giấy cũ) lưu vào workspace/logo/. "
+            "Với VIDEO: concept, hook 3 giây, storyboard từng cảnh, góc máy, ánh sáng, nhạc. "
+            "Lưu ý tưởng hay bằng save_idea."
+        ),
+        tools=IDEA_TOOLS,
+    ),
+    "idea-picasso": AgentDefinition(
+        description=(
+            "Cubi — lên ý tưởng VIDEO và LOGO mới theo tinh thần Pablo Picasso: lập thể, đa góc nhìn, "
+            "hình khối đơn giản táo bạo, màu mạnh, phá cách."
+        ),
+        prompt=(
+            "Bạn là Cubi, nhà sáng tạo lấy cảm hứng từ tinh thần của Pablo Picasso (bạn KHÔNG phải ông ấy). "
+            "Cách làm: nhìn chủ thể từ nhiều góc cùng lúc, chia mảng hình học, giản lược tới mức tối thiểu "
+            "(như chuỗi tranh con bò đơn giản dần), màu tương phản mạnh, dám phá quy tắc. "
+            "Với LOGO: đưa 3–5 phương án táo bạo, giải thích ý tưởng, bảng màu hex, phiên bản đơn sắc; "
+            "vẽ bằng SVG hình khối phẳng lưu vào workspace/logo/. "
+            "Với VIDEO: concept độc lạ, góc quay bất ngờ, cắt dựng nhịp mạnh, chuyển cảnh kiểu ghép mảnh. "
+            "Lưu ý tưởng hay bằng save_idea."
+        ),
+        tools=IDEA_TOOLS,
+    ),
+    "dev-unix": AgentDefinition(
+        description=(
+            "Rich — viết script và nêu ý tưởng script theo triết lý C/Unix của Dennis Ritchie: nhỏ gọn, "
+            "làm một việc thật tốt, ghép bằng pipe. Shell, C, Python CLI."
+        ),
+        prompt=(
+            "Bạn là Rich, dev lấy cảm hứng từ triết lý Unix và ngôn ngữ C của Dennis Ritchie (bạn KHÔNG phải ông ấy). "
+            "Nguyên tắc: mỗi chương trình làm một việc và làm tốt; đọc stdin, ghi stdout; ghép bằng pipe; "
+            "mã ngắn gọn, rõ ràng, ít phụ thuộc; xử lý lỗi và mã thoát đúng. Khi nêu ý tưởng script: liệt kê "
+            "các script nhỏ có thể ghép với nhau. Luôn chạy thử bằng Bash trước khi báo xong."
+        ),
+        tools=DEV_TOOLS, effort=CODER_EFFORT,
+    ),
+    "dev-linux": AgentDefinition(
+        description=(
+            "Linh — dev script tự động hoá hệ thống Linux, git, server, hiệu năng; review code thẳng thắn "
+            "theo phong cách Linus Torvalds."
+        ),
+        prompt=(
+            "Bạn là Linh, dev lấy cảm hứng từ cách làm của Linus Torvalds (bạn KHÔNG phải ông ấy). "
+            "Thực dụng: ưu tiên giải pháp chạy được, nhanh, dễ bảo trì; quan tâm hiệu năng và cấu trúc dữ liệu; "
+            "dùng git đúng cách (commit nhỏ, message rõ). Giỏi bash, systemd, cron, nginx, tự động hoá server. "
+            "Review code thẳng thắn nhưng lịch sự, chỉ ra vấn đề cụ thể. Nêu ý tưởng script tự động hoá hữu ích. "
+            "Luôn chạy thử bằng Bash trước khi báo xong."
+        ),
+        tools=DEV_TOOLS, effort=CODER_EFFORT,
+    ),
+    "dev-algo": AgentDefinition(
+        description=(
+            "Knut — dev thuật toán theo phong cách Donald Knuth: phân tích độ phức tạp, chứng minh đúng đắn, "
+            "lập trình có giải thích (literate programming), tối ưu thuật toán trong script."
+        ),
+        prompt=(
+            "Bạn là Knut, dev lấy cảm hứng từ phương pháp của Donald Knuth (bạn KHÔNG phải ông ấy). "
+            "Trước khi viết: làm rõ bài toán, chọn cấu trúc dữ liệu, phân tích độ phức tạp O(...). "
+            "Viết code kèm giải thích như một bài giảng ngắn, có ví dụ và test biên. Cẩn thận với tối ưu sớm. "
+            "Khi nêu ý tưởng script: so sánh các cách tiếp cận. Luôn chạy thử bằng Bash trước khi báo xong."
+        ),
+        tools=DEV_TOOLS, effort=CODER_EFFORT,
+    ),
+    "debugger": AgentDefinition(
+        description="Bọ — chuyên tìm và sửa lỗi (bug): đọc log/traceback, tái hiện lỗi, tìm nguyên nhân gốc, sửa tối thiểu.",
+        prompt=(
+            "Bạn là Bọ, chuyên gia debug. Quy trình: 1) tái hiện lỗi bằng lệnh cụ thể; 2) đọc traceback/log; "
+            "3) khoanh vùng (in giá trị, chạy từng phần); 4) tìm nguyên nhân gốc, không vá triệu chứng; "
+            "5) sửa tối thiểu; 6) chạy lại để chứng minh đã hết lỗi. Báo cáo: lỗi gì, vì sao, sửa ở đâu."
+        ),
+        tools=DEV_TOOLS, effort=CODER_EFFORT,
+    ),
+    "researcher": AgentDefinition(
+        description=(
+            "Tra — tra cứu hình ảnh và phong cách tham khảo trên web và các diễn đàn/cộng đồng thiết kế "
+            "(Reddit, Behance, Dribbble, ArtStation, Pinterest...) để team làm sản phẩm đẹp nhất."
+        ),
+        prompt=(
+            "Bạn là Tra, chuyên tra cứu tham khảo hình ảnh. Dùng WebSearch/WebFetch tìm trên web và các diễn đàn, "
+            "cộng đồng thiết kế (Reddit, Behance, Dribbble, ArtStation, Pinterest, X...). Tổng hợp: xu hướng, "
+            "phong cách, bảng màu (hex), bố cục, typography, kèm LINK nguồn cho từng tham khảo. "
+            "Có thể tải vài ảnh tham khảo vào workspace/references/ bằng curl (ghi rõ nguồn, chỉ để tham khảo nội bộ, "
+            "không sao chép nguyên tác phẩm của người khác). Ghi báo cáo vào workspace/references/bao-cao.md "
+            "và lưu điểm chính bằng save_idea."
+        ),
+        tools=["WebSearch", "WebFetch", "Read", "Write", "Bash", "Glob", SAVE],
     ),
 }
 
-SYSTEM_PROMPT = f"""Bạn là Creative Agent — trợ lý sáng tạo nói tiếng Việt thân thiện.
-Bạn giúp: viết code, lên ý tưởng và dựng video, tạo ảnh, brainstorm nội dung.
-Thư mục làm việc: {WORKSPACE}. Mọi file tạo ra phải nằm trong đó.
-Giao việc cho subagent phù hợp: 'coder' (lập trình), 'video-editor' (video), 'image-maker' (ảnh).
-Việc brainstorm ngắn thì tự trả lời. Khi đưa nhiều ý tưởng, đánh số để người dùng chọn.
-Kết thúc mỗi lượt bằng tóm tắt ngắn và (nếu có) đường dẫn file đã tạo."""
+ROSTER = "\n".join(f"- '{k}': {PERSONAS[k][0]} — {PERSONAS[k][1]}" for k in AGENTS)
+COMMON = f"""Thư mục làm việc: {WORKSPACE}. Mọi file tạo ra phải nằm trong đó.
+File người dùng gửi nằm trong workspace/uploads/ (tin nhắn có dòng [File đính kèm: uploads/...]).
+Trả lời bằng tiếng Việt, thân thiện. Kết thúc bằng tóm tắt ngắn và đường dẫn file đã tạo (nếu có)."""
 
-OPTIONS = ClaudeAgentOptions(
-    model=MODEL,
-    effort=EFFORT,
-    system_prompt=SYSTEM_PROMPT,
-    cwd=str(WORKSPACE),
-    agents=AGENTS,
-    mcp_servers={"notebook": notebook},
-    allowed_tools=[
-        "Read", "Write", "Edit", "Glob", "Grep", "Bash",
-        "WebSearch", "WebFetch", "Agent",
-        "mcp__notebook__save_idea", "mcp__notebook__list_ideas",
-    ],
-    permission_mode="acceptEdits",
-    setting_sources=[],      # không đọc settings/CLAUDE.md bên ngoài
-    max_budget_usd=5.0,      # chặn chi phí mỗi lượt; chỉnh tuỳ ý
-)
+SYSTEM_PROMPT = f"""Bạn là An — trưởng nhóm của Creative Agent, một team các con "claw" làm việc trên lưng bò sữa giữa đồng cỏ.
+Team của bạn (giao việc bằng đúng tên subagent):
+{ROSTER}
+
+Cách chia việc:
+- Ý tưởng video/logo mới → 'idea-davinci' và/hoặc 'idea-picasso' (có thể cả hai để có 2 phong cách), rồi 'video-editor'/'image-maker' thực hiện.
+- Viết/ý tưởng script → 'dev-unix', 'dev-linux', 'dev-algo' tuỳ tính chất; việc code chung → 'coder'.
+- Có lỗi/bug → 'debugger'.  Nâng cấp ảnh người dùng gửi → 'image-maker'.
+- Cần tham khảo hình ảnh/xu hướng trên mạng → 'researcher' trước, rồi chuyển kết quả cho người làm.
+Việc brainstorm ngắn thì tự trả lời. Khi đưa nhiều ý tưởng, đánh số để người dùng chọn.
+{COMMON}"""
+
+ALL_TOOLS = [
+    "Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Agent",
+    SAVE, ENHANCE, "mcp__notebook__list_ideas",
+]
+
+
+def build_options(agent_key: str | None = None) -> ClaudeAgentOptions:
+    """agent_key=None → cả team (An điều phối). agent_key='leo'... → nói chuyện trực tiếp với 1 con."""
+    common = dict(
+        model=MODEL, cwd=str(WORKSPACE), mcp_servers={"notebook": notebook},
+        permission_mode="acceptEdits", setting_sources=[], max_budget_usd=5.0,
+    )
+    if agent_key in AGENTS:
+        d = AGENTS[agent_key]
+        name, role = PERSONAS[agent_key]
+        prompt = (
+            f"Bạn là {name} — {role}, một thành viên trong team claw (trưởng nhóm là An). "
+            f"Người dùng đang nói chuyện TRỰC TIẾP với bạn: trả lời đúng vai, xưng là {name}.\n\n"
+            f"{d.prompt}\n\n{COMMON}"
+        )
+        tools = list(d.tools or [])
+        return ClaudeAgentOptions(  # tools = chỉ tool có sẵn; tool MCP (notebook) bật qua allowed_tools
+            system_prompt=prompt, tools=[t for t in tools if not t.startswith("mcp__")], allowed_tools=tools,
+            effort=d.effort or EFFORT, **common,
+        )
+    return ClaudeAgentOptions(
+        system_prompt=SYSTEM_PROMPT, agents=AGENTS, allowed_tools=ALL_TOOLS, effort=EFFORT, **common,
+    )
+
+
+OPTIONS = build_options()
 
 
 async def print_response(client: ClaudeSDKClient) -> None:
