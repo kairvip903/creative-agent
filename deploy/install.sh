@@ -8,6 +8,8 @@ APP=/opt/creative-agent
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 
 [ "$(id -u)" = 0 ] || { echo "Hãy chạy bằng sudo"; exit 1; }
+# Không hiện hộp thoại hỏi han khi cài gói (Ubuntu needrestart)
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1
 
 echo "==> Cài gói hệ thống"
 apt-get update -qq
