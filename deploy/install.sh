@@ -29,11 +29,18 @@ chown -R agent:agent "$APP"
 ENV=/etc/creative-agent.env
 if [ ! -f "$ENV" ]; then
   echo "==> Cấu hình"
-  read -rsp "Dán ANTHROPIC_API_KEY (lấy ở console.anthropic.com, gõ sẽ không hiện): " KEY; echo
+  read -rsp "Dán ANTHROPIC_API_KEY (lấy ở platform.claude.com, gõ sẽ không hiện): " KEY </dev/tty; echo
   TOKEN=$(head -c 9 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 10)
   umask 077
   printf 'ANTHROPIC_API_KEY=%s\nOFFICE_TOKEN=%s\nPORT=8000\n' "$KEY" "$TOKEN" > "$ENV"
 fi
+# Key bị trống (vd lỡ bấm Enter) → hỏi lại cho tới khi có key hợp lệ
+while ! grep -q '^ANTHROPIC_API_KEY=sk-ant-' "$ENV"; do
+  read -rsp "API key trống hoặc sai. Dán ANTHROPIC_API_KEY (bắt đầu bằng sk-ant-): " KEY </dev/tty; echo
+  KEY=$(echo "$KEY" | tr -d '[:space:]')
+  sed -i '/^ANTHROPIC_API_KEY=/d' "$ENV"; echo "ANTHROPIC_API_KEY=$KEY" >> "$ENV"
+done
+echo "    ✔ Đã có API key"
 TOKEN=$(grep ^OFFICE_TOKEN= "$ENV" | cut -d= -f2)
 
 # Chọn cổng trống (VPS có thể đang chạy app khác ở 8000)
