@@ -35,6 +35,13 @@ if [ ! -f "$ENV" ]; then
   printf 'ANTHROPIC_API_KEY=%s\nOFFICE_TOKEN=%s\nPORT=8000\n' "$KEY" "$TOKEN" > "$ENV"
 fi
 TOKEN=$(grep ^OFFICE_TOKEN= "$ENV" | cut -d= -f2)
+
+# Chọn cổng trống (VPS có thể đang chạy app khác ở 8000)
+systemctl stop creative-agent 2>/dev/null || true
+PORT=$(grep ^PORT= "$ENV" | cut -d= -f2); PORT=${PORT:-8000}
+while ss -ltnH "( sport = :$PORT )" | grep -q .; do PORT=$((PORT + 1)); done
+sed -i '/^PORT=/d' "$ENV"; echo "PORT=$PORT" >> "$ENV"
+echo "    App dùng cổng $PORT"
 # Có tên miền → app chỉ nghe trong VPS, ra ngoài phải qua HTTPS (Caddy)
 sed -i '/^HOST=/d' "$ENV"
 if [ -n "$DOMAIN" ]; then echo "HOST=127.0.0.1" >> "$ENV"; fi
@@ -60,24 +67,50 @@ systemctl daemon-reload
 systemctl enable --now creative-agent
 systemctl restart creative-agent
 
-if [ -n "$DOMAIN" ]; then
+if [ -n "$DOMAIN" ] && systemctl is-active --quiet nginx; then
+  echo "==> VPS đã có nginx: thêm cấu hình riêng cho $DOMAIN (không đụng các trang khác)"
+  systemctl disable --now caddy 2>/dev/null || true
+  cat > /etc/nginx/sites-available/creative-agent <<NGX
+server {
+    listen 80;
+    server_name $DOMAIN;
+    client_max_body_size 50m;
+    location / {
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_read_timeout 3600s;
+    }
+}
+NGX
+  ln -sf /etc/nginx/sites-available/creative-agent /etc/nginx/sites-enabled/creative-agent
+  nginx -t && systemctl reload nginx
+  echo "==> Xin chứng chỉ HTTPS miễn phí (Let's Encrypt)"
+  apt-get install -y -qq certbot python3-certbot-nginx >/dev/null
+  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect \
+    || echo "⚠️  Chưa lấy được HTTPS — kiểm tra DNS của $DOMAIN đã trỏ về IP VPS chưa, rồi chạy lại script"
+  command -v ufw >/dev/null && ufw allow 80,443/tcp >/dev/null || true
+  URL="https://$DOMAIN/?key=$TOKEN"
+elif [ -n "$DOMAIN" ]; then
   echo "==> Cài Caddy để có HTTPS cho $DOMAIN"
   if ! command -v caddy >/dev/null; then
     apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg >/dev/null
-    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
     apt-get update -qq && apt-get install -y -qq caddy >/dev/null
   fi
-  printf '%s {\n  reverse_proxy 127.0.0.1:8000\n}\n' "$DOMAIN" > /etc/caddy/Caddyfile
+  printf '%s {\n  reverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT" > /etc/caddy/Caddyfile
   systemctl reload caddy || systemctl restart caddy
   command -v ufw >/dev/null && ufw allow 80,443/tcp >/dev/null || true
   URL="https://$DOMAIN/?key=$TOKEN"
 else
-  command -v ufw >/dev/null && ufw allow 8000/tcp >/dev/null || true
+  command -v ufw >/dev/null && ufw allow "$PORT"/tcp >/dev/null || true
   IP=$(curl -s -4 ifconfig.me || hostname -I | awk '{print $1}')
-  URL="http://$IP:8000/?key=$TOKEN"
+  URL="http://$IP:$PORT/?key=$TOKEN"
 fi
 
-sleep 2
+sleep 3
 systemctl is-active --quiet creative-agent && echo -e "\n✅ Xong! Mở trên điện thoại:\n   $URL\n" \
   || { echo "❌ Dịch vụ chưa chạy, xem lỗi: journalctl -u creative-agent -n 50"; exit 1; }
