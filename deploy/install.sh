@@ -31,18 +31,40 @@ chown -R agent:agent "$APP"
 ENV=/etc/creative-agent.env
 if [ ! -f "$ENV" ]; then
   echo "==> Cấu hình"
-  read -rsp "Dán ANTHROPIC_API_KEY (lấy ở platform.claude.com, gõ sẽ không hiện): " KEY </dev/tty; echo
   TOKEN=$(head -c 9 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 10)
   umask 077
-  printf 'ANTHROPIC_API_KEY=%s\nOFFICE_TOKEN=%s\nPORT=8000\n' "$KEY" "$TOKEN" > "$ENV"
+  printf 'OFFICE_TOKEN=%s\nPORT=8000\n' "$TOKEN" > "$ENV"
 fi
-# Key bị trống (vd lỡ bấm Enter) → hỏi lại cho tới khi có key hợp lệ
-while ! grep -q '^ANTHROPIC_API_KEY=sk-ant-' "$ENV"; do
-  read -rsp "API key trống hoặc sai. Dán ANTHROPIC_API_KEY (bắt đầu bằng sk-ant-): " KEY </dev/tty; echo
-  KEY=$(echo "$KEY" | tr -d '[:space:]')
-  sed -i '/^ANTHROPIC_API_KEY=/d' "$ENV"; echo "ANTHROPIC_API_KEY=$KEY" >> "$ENV"
+# Đăng nhập Claude: API key (trả theo lượt dùng) HOẶC tài khoản Claude Pro/Max có sẵn
+has_auth() { grep -qE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=sk-ant-' "$ENV"; }
+while ! has_auth; do
+  echo
+  echo "Agent đăng nhập Claude bằng cách nào?"
+  echo "  1) Tài khoản Claude Pro/Max đang có (không tốn thêm tiền, tính vào giới hạn của gói)"
+  echo "  2) API key (nạp tiền ở platform.claude.com)"
+  read -rp "Chọn 1 hoặc 2: " CHOICE </dev/tty
+  sed -i '/^ANTHROPIC_API_KEY=/d; /^CLAUDE_CODE_OAUTH_TOKEN=/d; /^CREATIVE_MODEL=/d' "$ENV"
+  if [ "$CHOICE" = "1" ]; then
+    CLAUDE_BIN=$(ls "$APP"/.venv/lib/python3*/site-packages/claude_agent_sdk/_bundled/claude | head -1)
+    echo
+    echo "→ Sắp hiện một đường link. Mở link đó trên điện thoại, đăng nhập tài khoản Claude Pro,"
+    echo "  bấm Authorize, copy mã hiện ra rồi dán lại vào đây."
+    echo "→ Cuối cùng nó in ra một token dài bắt đầu bằng sk-ant-oat... → copy token đó."
+    echo
+    sudo -u agent -H "$CLAUDE_BIN" setup-token </dev/tty || true
+    echo
+    read -rsp "Dán token sk-ant-oat... vừa nhận (sẽ không hiện): " KEY </dev/tty; echo
+    KEY=$(echo "$KEY" | tr -d '[:space:]')
+    echo "CLAUDE_CODE_OAUTH_TOKEN=$KEY" >> "$ENV"
+    echo "CREATIVE_MODEL=claude-sonnet-5-5" >> "$ENV"   # Sonnet: đỡ tốn giới hạn gói Pro
+  else
+    read -rsp "Dán ANTHROPIC_API_KEY (bắt đầu bằng sk-ant-, sẽ không hiện): " KEY </dev/tty; echo
+    KEY=$(echo "$KEY" | tr -d '[:space:]')
+    echo "ANTHROPIC_API_KEY=$KEY" >> "$ENV"
+  fi
+  has_auth || echo "❌ Token/key không hợp lệ (phải bắt đầu bằng sk-ant-). Thử lại."
 done
-echo "    ✔ Đã có API key"
+echo "    ✔ Đã có thông tin đăng nhập Claude"
 TOKEN=$(grep ^OFFICE_TOKEN= "$ENV" | cut -d= -f2)
 
 # Chọn cổng trống (VPS có thể đang chạy app khác ở 8000)

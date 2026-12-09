@@ -6,6 +6,7 @@ Mọi file được tạo ra nằm trong thư mục ./workspace
 """
 
 import asyncio
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-MODEL = "claude-opus-5-5"
+MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
 IDEAS_FILE = WORKSPACE / "ideas.md"
