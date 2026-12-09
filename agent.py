@@ -23,6 +23,7 @@ from claude_agent_sdk import (
 )
 
 MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
+EFFORT = os.environ.get("CREATIVE_EFFORT", "medium")  # low | medium | high | xhigh | max
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
 IDEAS_FILE = WORKSPACE / "ideas.md"
@@ -99,6 +100,7 @@ Kết thúc mỗi lượt bằng tóm tắt ngắn và (nếu có) đường d�
 
 OPTIONS = ClaudeAgentOptions(
     model=MODEL,
+    effort=EFFORT,
     system_prompt=SYSTEM_PROMPT,
     cwd=str(WORKSPACE),
     agents=AGENTS,

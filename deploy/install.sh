@@ -56,7 +56,6 @@ while ! has_auth; do
     read -rsp "Dán token sk-ant-oat... vừa nhận (sẽ không hiện): " KEY </dev/tty; echo
     KEY=$(echo "$KEY" | tr -d '[:space:]')
     echo "CLAUDE_CODE_OAUTH_TOKEN=$KEY" >> "$ENV"
-    echo "CREATIVE_MODEL=claude-sonnet-5-5" >> "$ENV"   # Sonnet: đỡ tốn giới hạn gói Pro
   else
     read -rsp "Dán ANTHROPIC_API_KEY (bắt đầu bằng sk-ant-, sẽ không hiện): " KEY </dev/tty; echo
     KEY=$(echo "$KEY" | tr -d '[:space:]')
