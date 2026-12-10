@@ -1133,6 +1133,7 @@ function showTab(name) {
 }
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 
+const CODE_EXTS = ["luau", "lua", "py", "js", "ts", "tsx", "jsx", "html", "css", "md", "json", "txt", "toml", "yaml", "yml", "sh", "xml", "svg"];
 function renderFiles(files) {
   document.getElementById("file-count").textContent = files.length ? `(${files.length})` : "";
   if (!files.length) { filesEl.innerHTML = `<div class="msg sys">Chưa có sản phẩm nào. Giao việc cho team đi!</div>`; return; }
@@ -1141,17 +1142,62 @@ function renderFiles(files) {
     const ext = f.path.split(".").pop().toLowerCase();
     const thumb = ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext) ? `<img src="${url}${keyQ ? "&" : "?"}t=${Date.now()}" />`
       : ["mp4", "webm", "mov"].includes(ext) ? `<video src="${url}" muted></video>`
-      : `<div class="ic">${{ py: "🐍", js: "📜", html: "🌐", md: "📝", mp3: "🎵", wav: "🎵", json: "🧾" }[ext] || "📄"}</div>`;
+      : `<div class="ic">${{ luau: "🎮", lua: "🎮", py: "🐍", js: "📜", html: "🌐", md: "📝", mp3: "🎵", wav: "🎵", json: "🧾" }[ext] || "📄"}</div>`;
     const canHD = ["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext) && !/_hd\.png$/.test(f.path);
+    const canCode = CODE_EXTS.includes(ext);
     return `<div class="file"><a class="fl" href="${url}" target="_blank">${thumb}<div class="fn">${esc(f.path)}<small>${(f.size / 1024).toFixed(1)} KB</small></div></a>`
       + `<div class="fa">${canHD ? `<button class="hd" data-p="${esc(f.path)}" title="Nâng cấp chất lượng ảnh (x2, làm nét)">✨ HD</button>` : ""}`
+      + `${canCode ? `<button class="vc" data-p="${esc(f.path)}" title="Xem code và copy">📋</button>` : ""}`
       + `<button class="use" data-p="${esc(f.path)}" title="Đính kèm file này vào tin nhắn">📎</button></div></div>`;
   }).join("");
   filesEl.querySelectorAll(".hd").forEach((b) => (b.onclick = () => enhance(b.dataset.p, b)));
+  filesEl.querySelectorAll(".vc").forEach((b) => (b.onclick = () => openCodeViewer(b.dataset.p)));
   filesEl.querySelectorAll(".use").forEach((b) => (b.onclick = () => {
     if (!attachments.some((a) => a.path === b.dataset.p)) attachments.push({ name: b.dataset.p, path: b.dataset.p });
     renderAttachments(); showTab("chat"); input.focus();
   }));
+}
+
+// ---------------- Code Viewer ----------------
+const codeModal = document.getElementById("codeModal");
+const cmTitle = document.getElementById("cm-title");
+const cmInfo = document.getElementById("cm-info");
+const cmCode = document.getElementById("cm-code");
+const cmStatus = document.getElementById("cm-status");
+document.getElementById("cm-close").onclick = () => (codeModal.hidden = true);
+document.querySelector(".cm-backdrop").onclick = () => (codeModal.hidden = true);
+document.getElementById("cm-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(cmCode.textContent);
+    cmStatus.textContent = "✅ Đã copy!";
+    setTimeout(() => (cmStatus.textContent = ""), 2000);
+  } catch {
+    cmCode.focus(); document.execCommand("selectAll");
+    cmStatus.textContent = "Bấm giữ để copy (điện thoại)";
+  }
+};
+async function openCodeViewer(path) {
+  cmTitle.textContent = path.split("/").pop();
+  cmInfo.textContent = "";
+  cmCode.textContent = "Đang tải…";
+  cmStatus.textContent = "";
+  codeModal.hidden = false;
+  try {
+    const r = await fetch(api(`/api/code?path=${encodeURIComponent(path)}`));
+    if (!r.ok) throw new Error(await r.text());
+    const text = await r.text();
+    cmCode.textContent = text;
+    const lines = text.split("\n");
+    const info = [];
+    for (const ln of lines.slice(0, 6)) {
+      const m = ln.match(/^--\s*\[(.+?)\]\s*(.+)/);
+      if (m) info.push(`${m[1]}: ${m[2]}`);
+      else if (/^--\s*(Đặt vào|Tạo thêm|Mô tả):/.test(ln)) info.push(ln.replace(/^--\s*/, ""));
+    }
+    cmInfo.textContent = info.join("\n");
+  } catch (err) {
+    cmCode.textContent = "Lỗi: " + err.message;
+  }
 }
 
 // ---------------- Gửi file + nâng cấp ảnh ----------------

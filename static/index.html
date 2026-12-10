@@ -49,6 +49,20 @@
     </div>
   </aside>
 
+  <!-- Code viewer modal -->
+  <div id="codeModal" hidden>
+    <div class="cm-backdrop"></div>
+    <div class="cm-box">
+      <div class="cm-head"><span id="cm-title"></span><button id="cm-close">✕</button></div>
+      <div id="cm-info"></div>
+      <pre id="cm-code"></pre>
+      <div class="cm-foot">
+        <button id="cm-copy">📋 Copy toàn bộ</button>
+        <span id="cm-status"></span>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

@@ -118,6 +118,25 @@ async def api_enhance(request: Request):
     return {"path": out, "files": list_files()}
 
 
+@app.get("/api/code")
+async def api_code(path: str = ""):
+    """Trả nội dung file text (luau, lua, py, js, html, css, md, json, txt...) để hiện trong code viewer."""
+    root = WORKSPACE.resolve()
+    target = (root / path).resolve()
+    if root not in target.parents or not target.is_file():
+        return PlainTextResponse("Không thấy file", status_code=404)
+    ext = target.suffix.lower()
+    TEXT_EXTS = {".luau", ".lua", ".py", ".js", ".ts", ".tsx", ".jsx", ".html", ".css", ".md", ".json", ".txt",
+                 ".toml", ".yaml", ".yml", ".cfg", ".ini", ".sh", ".bat", ".xml", ".svg"}
+    if ext not in TEXT_EXTS and target.stat().st_size > 500_000:
+        return PlainTextResponse("File quá lớn hoặc không phải text", status_code=400)
+    try:
+        text = target.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return PlainTextResponse("Không đọc được file", status_code=400)
+    return PlainTextResponse(text)
+
+
 async def run_claude(ws: WebSocket, client: ClaudeSDKClient, prompt: str, me: str = "manager") -> None:
     """me='manager' → cả team; me='<agent>' → chỉ con đó trả lời trực tiếp."""
     send = ws.send_json
