@@ -27,7 +27,7 @@ from claude_agent_sdk import (
 
 MODEL = os.environ.get("CREATIVE_MODEL", "claude-opus-5-5")  # đổi model qua biến môi trường
 EFFORT = os.environ.get("CREATIVE_EFFORT", "medium")  # low | medium | high | xhigh | max
-CODER_EFFORT = os.environ.get("CODER_EFFORT", "max")  # các dev + debug nghĩ kỹ nhất khi viết code
+CODER_EFFORT = os.environ.get("CODER_EFFORT", "high")  # các dev + debug: high = kỹ mà vẫn nhanh (max quá lâu)
 IDEA_EFFORT = os.environ.get("IDEA_EFFORT", "low")  # Leo, Cubi: lên ý tưởng cần nhanh, không cần nghĩ sâu
 WORKSPACE = Path(__file__).parent / "workspace"
 WORKSPACE.mkdir(exist_ok=True)
